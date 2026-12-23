@@ -1,0 +1,27 @@
+Package {
+    name: "hemoglyph_ffi"
+    deps: [
+        Dep { name: "hemoglyph" }
+    ]
+    test_deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+    ffi: .Some { value: Ffi {
+        symbols: ["hemo_*"]
+        common: Link {
+            include_dirs: ["native"]
+            lib_dirs: ["native"]
+            libs: ["hemoglyph_bridge"]
+        }
+        linux: Link {
+            libs: ["pthread", "dl", "m"]
+        }
+        macos: Link {
+            frameworks: ["Security", "CoreFoundation"]
+            libs: ["iconv"]
+        }
+        windows: Link {
+            libs: ["ws2_32", "bcrypt", "userenv", "ntdll"]
+        }
+    } }
+}

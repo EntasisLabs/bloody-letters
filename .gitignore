@@ -1,0 +1,11 @@
+/target/
+/dist/
+/blood/.blood/
+/blood/packages/hemoglyph_ffi/native/*.a
+/blood/packages/hemoglyph_ffi/native/*.lib
+/bin/hemoglyph-bin
+/bin/hemoglyph-darwin-*
+/bin/hemoglyph-linux-*
+/bin/hemoglyph-windows-*
+*.log
+.DS_Store

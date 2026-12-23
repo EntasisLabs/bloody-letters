@@ -1,0 +1,85 @@
+// Keyed reconciliation, conditional rendering, TextField payload, and dynamic action epochs
+
+struct Item {
+  id: String
+  title: String
+  likes: Int
+}
+
+state Board {
+  filter: String = ""
+  reversed: Bool = false
+  items: [Item] = [
+    { id: "alpha", title: "Alpha", likes: 1 },
+    { id: "beta", title: "Beta", likes: 2 },
+    { id: "gamma", title: "Gamma", likes: 3 }
+  ]
+  selected: String = ""
+}
+
+mutation SetFilter($value: String) on Board {
+  apply { filter: $value }
+}
+
+mutation ReverseOrder on Board {
+  apply {
+    reversed: true,
+    items: [
+      { id: "gamma", title: "Gamma", likes: 3 },
+      { id: "beta", title: "Beta", likes: 2 },
+      { id: "alpha", title: "Alpha", likes: 1 }
+    ]
+  }
+}
+
+mutation RestoreOrder on Board {
+  apply {
+    reversed: false,
+    items: [
+      { id: "alpha", title: "Alpha", likes: 1 },
+      { id: "beta", title: "Beta", likes: 2 },
+      { id: "gamma", title: "Gamma", likes: 3 }
+    ]
+  }
+}
+
+mutation Select($id: String) on Board {
+  apply { selected: $id }
+}
+
+view BoardView on Board {
+  Column(gap: 10) {
+    controls: Row(gap: 8) {
+      search: TextField(value: $filter, placeholder: "Filter...", label: "Filter") {
+        on change: SetFilter
+      }
+      if $reversed {
+        reorder: Button(label: "Restore Order") {
+          on click: RestoreOrder
+        }
+      } else {
+        reorder: Button(label: "Reverse Order") {
+          on click: ReverseOrder
+        }
+      }
+    }
+    if $selected != "" {
+      selection: Text("Selected: {$selected}")
+    }
+    list: Column(gap: 6) {
+      for $item in $items key $item.id {
+        row: Row(gap: 8) {
+          title: Text("{$item.title} ({$item.likes})")
+          pick: Button(label: "Pick") {
+            on click: Select(id: $item.id)
+          }
+        }
+      }
+    }
+  }
+}
+
+glyph BoardApp on Board {
+  expose SetFilter, ReverseOrder, RestoreOrder, Select
+  BoardView
+}

@@ -1,0 +1,202 @@
+/// Versioned C ABI v1 bindings between Hemoglyph (Blood) and `hemoglyph-bridge` (Rust).
+///
+/// All struct layouts match `include/hemoglyph_abi.h` byte-for-byte.
+namespace hemoglyph_ffi
+
+pub const HEMO_ABI_VERSION: u32 = 1
+
+pub const HEMO_OK: i32 = 0
+pub const HEMO_ERR_ABI_MISMATCH: i32 = 1
+pub const HEMO_ERR_INVALID_ARG: i32 = 2
+pub const HEMO_ERR_BUFFER_TOO_SMALL: i32 = 3
+pub const HEMO_ERR_COMPILE: i32 = 4
+pub const HEMO_ERR_STALE_ACTION: i32 = 5
+pub const HEMO_ERR_PAYLOAD_INVALID: i32 = 6
+pub const HEMO_ERR_CAPABILITY_REFUSED: i32 = 7
+pub const HEMO_ERR_RUNTIME: i32 = 8
+pub const HEMO_ERR_FUEL_EXHAUSTED: i32 = 9
+pub const HEMO_ERR_RELOAD_FAILED: i32 = 10
+pub const HEMO_ERR_QUEUE_CLOSED: i32 = 11
+pub const HEMO_ERR_EMPTY: i32 = 12
+pub const HEMO_ERR_IO: i32 = 13
+pub const HEMO_ERR_PANIC: i32 = 99
+
+pub const HEMO_PROP_UNIT: u32 = 0
+pub const HEMO_PROP_BOOL: u32 = 1
+pub const HEMO_PROP_INT: u32 = 2
+pub const HEMO_PROP_FLOAT: u32 = 3
+pub const HEMO_PROP_STRING: u32 = 4
+pub const HEMO_PROP_FLOAT_LIST: u32 = 5
+pub const HEMO_PROP_STYLE: u32 = 6
+pub const HEMO_PROP_OTHER: u32 = 7
+
+pub const HEMO_EVENT_NONE: u32 = 0
+pub const HEMO_EVENT_STEP: u32 = 1
+pub const HEMO_EVENT_COMMIT: u32 = 2
+pub const HEMO_EVENT_RELOAD_OK: u32 = 3
+pub const HEMO_EVENT_ERROR: u32 = 4
+
+pub const HEMO_STYLE_HAS_WIDTH: u32 = 1
+pub const HEMO_STYLE_HAS_HEIGHT: u32 = 2
+pub const HEMO_STYLE_HAS_MIN_W: u32 = 4
+pub const HEMO_STYLE_HAS_MAX_W: u32 = 8
+pub const HEMO_STYLE_HAS_MIN_H: u32 = 16
+pub const HEMO_STYLE_HAS_MAX_H: u32 = 32
+pub const HEMO_STYLE_HAS_PADDING: u32 = 64
+pub const HEMO_STYLE_HAS_GAP: u32 = 128
+pub const HEMO_STYLE_HAS_ALIGN: u32 = 256
+pub const HEMO_STYLE_HAS_JUSTIFY: u32 = 512
+pub const HEMO_STYLE_HAS_FILL: u32 = 1024
+pub const HEMO_STYLE_HAS_COLOR: u32 = 2048
+pub const HEMO_STYLE_HAS_FONT_SIZE: u32 = 4096
+pub const HEMO_STYLE_HAS_FONT_WEIGHT: u32 = 8192
+pub const HEMO_STYLE_HAS_RADIUS: u32 = 16384
+pub const HEMO_STYLE_HAS_BORDER: u32 = 32768
+pub const HEMO_STYLE_HAS_OPACITY: u32 = 65536
+pub const HEMO_STYLE_HAS_VISIBLE: u32 = 131072
+pub const HEMO_STYLE_HAS_HOVER_FILL: u32 = 262144
+pub const HEMO_STYLE_HAS_HOVER_COLOR: u32 = 524288
+pub const HEMO_STYLE_HAS_PRESSED_FILL: u32 = 1048576
+
+@repr(C) @derive(Copy, Eq)
+pub struct HemoHandleStats {
+    pub live_sessions: u64 = 0
+    pub live_snapshots: u64 = 0
+    pub live_commits: u64 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct HemoSnapshotMeta {
+    pub revision: u64 = 0
+    pub node_count: u32 = 0
+    pub root_index: u32 = 0
+    pub action_count: u32 = 0
+    pub theme_token_count: u32 = 0
+    pub has_theme: u32 = 0
+    pub reserved: u32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct HemoNodeInfo {
+    pub index: u32 = 0
+    pub child_count: u32 = 0
+    pub prop_count: u32 = 0
+    pub event_count: u32 = 0
+    pub has_style: u32 = 0
+    pub reserved: u32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct HemoPropInfo {
+    pub kind: u32 = 0
+    pub bool_val: u32 = 0
+    pub int_val: i64 = 0
+    pub float_val: f64 = 0.0
+    pub list_len: u32 = 0
+    pub reserved: u32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct HemoStyleInfo {
+    pub has_flags: u32 = 0
+    pub width_kind: u32 = 0
+    pub width_px: f32 = 0.0
+    pub height_kind: u32 = 0
+    pub height_px: f32 = 0.0
+    pub min_w: f32 = 0.0
+    pub max_w: f32 = 0.0
+    pub min_h: f32 = 0.0
+    pub max_h: f32 = 0.0
+    pub pad_top: f32 = 0.0
+    pub pad_right: f32 = 0.0
+    pub pad_bottom: f32 = 0.0
+    pub pad_left: f32 = 0.0
+    pub gap: f32 = 0.0
+    pub radius: f32 = 0.0
+    pub border_width: f32 = 0.0
+    pub opacity: f32 = 1.0
+    pub font_size: f32 = 14.0
+    pub font_weight: u32 = 400
+    pub align: u32 = 0
+    pub justify: u32 = 0
+    pub visible: u32 = 1
+    pub fill_rgba: u32 = 0
+    pub color_rgba: u32 = 0
+    pub border_rgba: u32 = 0
+    pub hover_fill_rgba: u32 = 0
+    pub hover_color_rgba: u32 = 0
+    pub pressed_fill_rgba: u32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct HemoCommitInfo {
+    pub revision: u64 = 0
+    pub changed_field_count: u32 = 0
+    pub effect_count: u32 = 0
+    pub cancelled: u32 = 0
+    pub reserved: u32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct HemoEventInfo {
+    pub kind: u32 = 0
+    pub status_code: i32 = 0
+    pub request_id: u64 = 0
+    pub revision: u64 = 0
+    pub has_snapshot: u32 = 0
+    pub reserved: u32 = 0
+}
+
+pub extern service HemoSys {
+    fn abi_version() -> u32 = "hemo_abi_version"
+    fn debug_handle_stats(mut out_stats: HemoHandleStats) = "hemo_debug_handle_stats"
+    fn last_error_code() -> i32 = "hemo_last_error_code"
+    fn last_error_json(mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_last_error_json"
+    fn clear_last_error() = "hemo_clear_last_error"
+
+    fn session_create(abi_version: u32, source: [u8], config_json: [u8]) -> Option<std.ffi.MutPtr<u8>> = "hemo_session_create"
+    fn session_destroy(session: std.ffi.MutPtr<u8>) = "hemo_session_destroy"
+    fn session_wake_fd(session: std.ffi.MutPtr<u8>) -> i32 = "hemo_session_wake_fd"
+    fn session_drain_wake(session: std.ffi.MutPtr<u8>) = "hemo_session_drain_wake"
+    fn session_current_snapshot(session: std.ffi.MutPtr<u8>) -> Option<std.ffi.MutPtr<u8>> = "hemo_session_current_snapshot"
+
+    fn session_invoke_action_sync(session: std.ffi.MutPtr<u8>, action_id: [u8], payload_json: [u8]) -> Option<std.ffi.MutPtr<u8>> = "hemo_session_invoke_action_sync"
+    fn session_dispatch_action_async(session: std.ffi.MutPtr<u8>, action_id: [u8], payload_json: [u8], mut out_req_id: u64) -> i32 = "hemo_session_dispatch_action_async"
+    fn session_poll_event(session: std.ffi.MutPtr<u8>, mut out_info: HemoEventInfo, mut out_snap: std.ffi.MutPtr<u8>) -> i32 = "hemo_session_poll_event"
+
+    fn session_reload_sync(session: std.ffi.MutPtr<u8>, source: [u8]) -> i32 = "hemo_session_reload_sync"
+    fn session_dispatch_reload_async(session: std.ffi.MutPtr<u8>, source: [u8], mut out_req_id: u64) -> i32 = "hemo_session_dispatch_reload_async"
+    fn session_store_json(session: std.ffi.MutPtr<u8>, store: [u8], mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_session_store_json"
+    fn compile_artifact_json(abi_version: u32, source: [u8], config_json: [u8], mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_compile_artifact_json"
+
+    fn commit_info(commit: std.ffi.MutPtr<u8>, mut out_info: HemoCommitInfo) -> i32 = "hemo_commit_info"
+    fn commit_snapshot(commit: std.ffi.MutPtr<u8>) -> Option<std.ffi.MutPtr<u8>> = "hemo_commit_snapshot"
+    fn commit_diff_json(commit: std.ffi.MutPtr<u8>, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_commit_diff_json"
+    fn commit_destroy(commit: std.ffi.MutPtr<u8>) = "hemo_commit_destroy"
+
+    fn snapshot_meta(snap: std.ffi.MutPtr<u8>, mut out_meta: HemoSnapshotMeta) -> i32 = "hemo_snapshot_meta"
+    fn snapshot_glyph_name(snap: std.ffi.MutPtr<u8>, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_glyph_name"
+    fn snapshot_store_name(snap: std.ffi.MutPtr<u8>, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_store_name"
+    fn snapshot_theme_name(snap: std.ffi.MutPtr<u8>, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_theme_name"
+    fn snapshot_ir_json(snap: std.ffi.MutPtr<u8>, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_ir_json"
+
+    fn snapshot_node_info(snap: std.ffi.MutPtr<u8>, node_idx: u32, mut out_info: HemoNodeInfo) -> i32 = "hemo_snapshot_node_info"
+    fn snapshot_node_key(snap: std.ffi.MutPtr<u8>, node_idx: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_key"
+    fn snapshot_node_prim(snap: std.ffi.MutPtr<u8>, node_idx: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_prim"
+    fn snapshot_node_role(snap: std.ffi.MutPtr<u8>, node_idx: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_role"
+    fn snapshot_node_child(snap: std.ffi.MutPtr<u8>, node_idx: u32, child_pos: u32, mut out_child: u32) -> i32 = "hemo_snapshot_node_child"
+
+    fn snapshot_node_prop_info(snap: std.ffi.MutPtr<u8>, node_idx: u32, prop_pos: u32, mut out_info: HemoPropInfo) -> i32 = "hemo_snapshot_node_prop_info"
+    fn snapshot_node_prop_name(snap: std.ffi.MutPtr<u8>, node_idx: u32, prop_pos: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_prop_name"
+    fn snapshot_node_prop_str(snap: std.ffi.MutPtr<u8>, node_idx: u32, prop_pos: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_prop_str"
+    fn snapshot_node_prop_float_at(snap: std.ffi.MutPtr<u8>, node_idx: u32, prop_pos: u32, elem_idx: u32, mut out_val: f64) -> i32 = "hemo_snapshot_node_prop_float_at"
+
+    fn snapshot_node_event_name(snap: std.ffi.MutPtr<u8>, node_idx: u32, ev_pos: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_event_name"
+    fn snapshot_node_event_action_id(snap: std.ffi.MutPtr<u8>, node_idx: u32, ev_pos: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_event_action_id"
+    fn snapshot_node_style(snap: std.ffi.MutPtr<u8>, node_idx: u32, dark_mode: u32, mut out_style: HemoStyleInfo) -> i32 = "hemo_snapshot_node_style"
+
+    fn snapshot_action_id(snap: std.ffi.MutPtr<u8>, action_idx: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_action_id"
+    fn snapshot_action_key(snap: std.ffi.MutPtr<u8>, action_idx: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_action_key"
+    fn snapshot_action_event(snap: std.ffi.MutPtr<u8>, action_idx: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_action_event"
+    fn snapshot_destroy(snap: std.ffi.MutPtr<u8>) = "hemo_snapshot_destroy"
+}

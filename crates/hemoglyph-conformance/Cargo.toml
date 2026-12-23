@@ -1,0 +1,19 @@
+[package]
+name = "hemoglyph-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Conformance, parity vs grapheme-ui, FFI ownership, capability refusal, and benchmark tests for Hemoglyph"
+
+[dependencies]
+hemoglyph-bridge = { path = "../hemoglyph-bridge" }
+grapheme-sdk.workspace = true
+grapheme-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Pinned EntasisLabs/grapheme-ui (headless, no GPU) for cross-renderer state revision parity tests.
+grapheme-ui = { git = "https://github.com/EntasisLabs/grapheme-ui.git", rev = "5ecf68a288fd214281b37aaf6e99b238dce309bf", default-features = false, features = ["compiler"] }

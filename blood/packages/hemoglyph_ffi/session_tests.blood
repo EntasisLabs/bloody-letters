@@ -1,0 +1,188 @@
+/// End-to-end Blood <-> C ABI <-> Grapheme StoreSession <-> Blood pkg/ui tests.
+namespace hemoglyph_ffi
+
+const COUNTER_GR: str = """
+state Counter {
+  count: Int = 0
+  derive double: Int = $$count * 2
+}
+
+mutation Increment on Counter {
+  apply { count: $$count + 1 }
+}
+
+mutation Add($$by: Int) on Counter {
+  apply { count: $$count + $$by }
+}
+
+view CounterView on Counter {
+  Column(gap: 8) {
+    value: Text("Count: {$$count} (doubled: {$$double})")
+    actions: Row(gap: 4) {
+      increment: Button(label: "Increment") { on click: Increment }
+      add_five: Button(label: "Add 5") { on click: Add(by: 5) }
+    }
+    footer: Footer
+  }
+}
+
+view Footer {
+  Text("Built with Grapheme views")
+}
+
+glyph CounterApp on Counter {
+  expose Increment
+  CounterView
+}
+"""
+
+struct LiveHost {
+    tree: hemoglyph.HemoTree
+    last_action: str = ""
+}
+
+priv fn live_draw(s: LiveHost, mut v: ui.View<hemoglyph.HemoMsg>) {
+    hemoglyph.project_tree(s.tree, true, .None, mut v)
+}
+
+priv fn live_on(mut s: LiveHost, move msg: hemoglyph.HemoMsg, move cmds: ui.Cmds<hemoglyph.HemoMsg>) -> ui.Cmds<hemoglyph.HemoMsg> {
+    match move msg {
+        .Click { action_id } => s.last_action = move action_id
+        _ => ()
+    }
+    move cmds
+}
+
+test "end-to-end Grapheme counter renders in Blood UI, dispatches clicks, advances revisions, and frees all FFI handles" {
+    provide { HemoSys } {
+        assert abi_version() == HEMO_ABI_VERSION
+
+        let sess = try { SessionHandle.create(COUNTER_GR, "")? } catch { BridgeError { .. } => { assert false; return } }
+        defer sess.close()
+
+        let snap0 = try { sess.current_snapshot()? } catch { BridgeError { .. } => { assert false; return } }
+        let tree0 = snap0.decode_tree(true)
+        snap0.close()
+
+        assert tree0.revision == 0
+        assert tree0.glyph == "CounterApp"
+        assert tree0.store == "Counter"
+        assert hemoglyph.validate_tree(tree0).is_empty()
+
+        // Project through Blood pkg/ui headless Scene and click Increment button!
+        let host = LiveHost { tree: move tree0 }
+        let w = ui.Scene.open<hemoglyph.HemoMsg>(64, 480.0, 360.0)
+        let sh = ui.FakeShell {}
+        w.step_with(host, mut sh, ui.OutlineText {}, live_draw)
+
+        let inc_id = ui.key("__hemoglyph_root")
+            .child("CounterView")
+            .child("CounterView/actions")
+            .child("CounterView/actions/increment")
+        let .Some(rect) = w.rect_of(inc_id) else { assert false; return }
+        let cx = rect.x + rect.w * 0.5
+        let cy = rect.y + rect.h * 0.5
+        w.input_with(mut host, ui.Input.Down { x: cx, y: cy }, live_draw, live_on)
+        w.input_with(mut host, ui.Input.Up { x: cx, y: cy }, live_draw, live_on)
+        assert host.last_action == "CounterView/actions/increment#click@1"
+
+        // Dispatch clicked action back to Grapheme StoreSession across C ABI!
+        let commit1 = try { sess.invoke_action_sync(host.last_action, "")? } catch { BridgeError { .. } => { assert false; return } }
+        let info1 = commit1.info()
+        assert info1.revision == 1
+        let snap1 = try { commit1.snapshot()? } catch { BridgeError { .. } => { commit1.close(); assert false; return } }
+        let tree1 = snap1.decode_tree(true)
+        snap1.close()
+        commit1.close()
+
+        assert tree1.revision == 1
+        let found_count_1 = false
+        for n in tree1.nodes {
+            if n.key == "CounterView/value" {
+                let txt = n.prop_str("content") ?? ""
+                assert txt == "Count: 1 (doubled: 2)"
+                found_count_1 = true
+            }
+        }
+        assert found_count_1
+
+        // Dispatch Add 5 button action.
+        let commit2 = try { sess.invoke_action_sync("CounterView/actions/add_five#click@1", "")? } catch { BridgeError { .. } => { assert false; return } }
+        assert commit2.info().revision == 2
+        let snap2 = try { commit2.snapshot()? } catch { BridgeError { .. } => { commit2.close(); assert false; return } }
+        let tree2 = snap2.decode_tree(true)
+        snap2.close()
+        commit2.close()
+
+        let found_count_6 = false
+        for n in tree2.nodes {
+            if n.key == "CounterView/value" {
+                let txt = n.prop_str("content") ?? ""
+                assert txt == "Count: 6 (doubled: 12)"
+                found_count_6 = true
+            }
+        }
+        assert found_count_6
+    }
+
+    // Verify ZERO leaked FFI handles after SessionHandle/SnapshotHandle/CommitHandle teardown!
+    provide { HemoSys } {
+        let stats = handle_stats()
+        assert stats.live_sessions == 0
+        assert stats.live_snapshots == 0
+        assert stats.live_commits == 0
+    }
+}
+
+test "C ABI enforces version mismatch, stale action rejection, and hot reload rollback" {
+    provide { HemoSys } {
+        // 1. ABI mismatch rejected cleanly
+        let bad_abi_code: i32 = 0
+        try {
+            let s = SessionHandle.create_with_abi(999, COUNTER_GR, "")?
+            s.close()
+            assert false
+        } catch {
+            BridgeError { code, .. } => bad_abi_code = code
+        }
+        assert bad_abi_code == HEMO_ERR_ABI_MISMATCH
+
+        // 2. Stale action rejected cleanly with HEMO_ERR_STALE_ACTION
+        let sess = try { SessionHandle.create(COUNTER_GR, "")? } catch { BridgeError { .. } => { assert false; return } }
+        defer sess.close()
+
+        let stale_code: i32 = 0
+        try {
+            let c = sess.invoke_action_sync("CounterView/actions/increment#click@99", "")?
+            c.close()
+            assert false
+        } catch {
+            BridgeError { code, .. } => stale_code = code
+        }
+        assert stale_code == HEMO_ERR_STALE_ACTION
+
+        // 3. Advance state to count = 1, then attempt broken reload -> state preserved!
+        let c1 = try { sess.invoke_action_sync("CounterView/actions/increment#click@1", "")? } catch { BridgeError { .. } => { assert false; return } }
+        assert c1.info().revision == 1
+        c1.close()
+
+        let reload_err_code: i32 = 0
+        try {
+            sess.reload_sync("state Broken { !!! }")?
+            assert false
+        } catch {
+            BridgeError { code, .. } => reload_err_code = code
+        }
+        assert reload_err_code == HEMO_ERR_COMPILE
+
+        let store_after = sess.store_json("Counter")
+        assert store_after.contains("\"count\":1")
+    }
+
+    provide { HemoSys } {
+        let stats = handle_stats()
+        assert stats.live_sessions == 0
+        assert stats.live_snapshots == 0
+        assert stats.live_commits == 0
+    }
+}

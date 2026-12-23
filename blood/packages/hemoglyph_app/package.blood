@@ -1,0 +1,12 @@
+Package {
+    name: "hemoglyph_app"
+    entry: "hemoglyph_app.main"
+    deps: [
+        Dep { name: "hemoglyph" }
+        Dep { name: "hemoglyph_ffi", allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: .Some { value: Ffi { symbols: ["hemo_*"] } }
+}

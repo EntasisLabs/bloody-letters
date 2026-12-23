@@ -1,0 +1,407 @@
+/// Linear-owned Blood wrappers over the Hemoglyph C ABI (`HemoSys`).
+///
+/// `SessionHandle`, `SnapshotHandle`, and `CommitHandle` are Blood `linear`
+/// structs so the compiler statically enforces explicit `.close()` teardown
+/// with zero handle leaks across FFI.
+namespace hemoglyph_ffi
+
+pub struct BridgeError {
+    pub code: i32
+    pub json: str
+}
+
+/// Read an FFI byte buffer with automatic grow-and-retry on `HEMO_ERR_BUFFER_TOO_SMALL`.
+priv fn read_str_with(fill: (mut [u8], mut std.ffi.CSize) -> i32) -> str {
+    let cap: u64 = 256
+    let buf: Vec<u8> = Vec.with_capacity(cap)
+    for _ in 0..cap { buf.push(0) }
+    let needed = std.ffi.CSize.from_u64(0)
+    let rc = fill(mut buf, mut needed)
+    let n = needed.to_u64()
+    if rc == HEMO_OK {
+        if n == 0 { return "" }
+        return try { std.text.from_utf8_slice(buf.slice(0, n))? } catch { std.Malformed { .. } => "" }
+    }
+    if rc == HEMO_ERR_BUFFER_TOO_SMALL && n > 0 {
+        let big: Vec<u8> = Vec.with_capacity(n)
+        for _ in 0..n { big.push(0) }
+        let needed2 = std.ffi.CSize.from_u64(0)
+        let rc2 = fill(mut big, mut needed2)
+        let n2 = needed2.to_u64()
+        if rc2 == HEMO_OK && n2 > 0 {
+            return try { std.text.from_utf8_slice(big.slice(0, n2))? } catch { std.Malformed { .. } => "" }
+        }
+    }
+    ""
+}
+
+pub fn last_bridge_error() -> BridgeError needs { HemoSys } {
+    let code = HemoSys.last_error_code()
+    let json = read_str_with { mut b, mut n => HemoSys.last_error_json(mut b, mut n) }
+    BridgeError { code, json }
+}
+
+pub fn handle_stats() -> HemoHandleStats needs { HemoSys } {
+    let stats = HemoHandleStats {}
+    HemoSys.debug_handle_stats(mut stats)
+    stats
+}
+
+pub fn abi_version() -> u32 needs { HemoSys } {
+    HemoSys.abi_version()
+}
+
+pub fn compile_artifact_json(source: str, config_json: str) -> str needs { HemoSys } fails { BridgeError } {
+    let src_bytes = std.bytes.of_str(source)
+    let cfg_bytes = std.bytes.of_str(config_json)
+    let cap: u64 = 4096
+    let buf: Vec<u8> = Vec.with_capacity(cap)
+    for _ in 0..cap { buf.push(0) }
+    let needed = std.ffi.CSize.from_u64(0)
+    let rc = HemoSys.compile_artifact_json(HEMO_ABI_VERSION, src_bytes, cfg_bytes, mut buf, mut needed)
+    if rc == HEMO_ERR_BUFFER_TOO_SMALL {
+        let n = needed.to_u64()
+        let big: Vec<u8> = Vec.with_capacity(n)
+        for _ in 0..n { big.push(0) }
+        let needed2 = std.ffi.CSize.from_u64(0)
+        let rc2 = HemoSys.compile_artifact_json(HEMO_ABI_VERSION, src_bytes, cfg_bytes, mut big, mut needed2)
+        if rc2 != HEMO_OK { fail last_bridge_error() }
+        let n2 = needed2.to_u64()
+        return try { std.text.from_utf8_slice(big.slice(0, n2))? } catch { std.Malformed { .. } => "" }
+    }
+    if rc != HEMO_OK { fail last_bridge_error() }
+    let n = needed.to_u64()
+    try { std.text.from_utf8_slice(buf.slice(0, n))? } catch { std.Malformed { .. } => "" }
+}
+
+pub linear struct SnapshotHandle {
+    priv raw: std.ffi.MutPtr<u8>
+}
+
+pub fn SnapshotHandle.meta(snap: SnapshotHandle) -> HemoSnapshotMeta needs { HemoSys } {
+    let m = HemoSnapshotMeta {}
+    let _ = HemoSys.snapshot_meta(snap.raw, mut m)
+    m
+}
+
+pub fn SnapshotHandle.glyph_name(snap: SnapshotHandle) -> str needs { HemoSys } {
+    read_str_with { mut b, mut n => HemoSys.snapshot_glyph_name(snap.raw, mut b, mut n) }
+}
+
+pub fn SnapshotHandle.store_name(snap: SnapshotHandle) -> str needs { HemoSys } {
+    read_str_with { mut b, mut n => HemoSys.snapshot_store_name(snap.raw, mut b, mut n) }
+}
+
+pub fn SnapshotHandle.theme_name(snap: SnapshotHandle) -> str needs { HemoSys } {
+    read_str_with { mut b, mut n => HemoSys.snapshot_theme_name(snap.raw, mut b, mut n) }
+}
+
+pub fn SnapshotHandle.ir_json(snap: SnapshotHandle) -> str needs { HemoSys } {
+    read_str_with { mut b, mut n => HemoSys.snapshot_ir_json(snap.raw, mut b, mut n) }
+}
+
+pub fn SnapshotHandle.action_ids(snap: SnapshotHandle) -> Vec<str> needs { HemoSys } {
+    let m = snap.meta()
+    let out: Vec<str> = []
+    for i in 0..m.action_count.to_u64() {
+        let id = read_str_with { mut b, mut n => HemoSys.snapshot_action_id(snap.raw, i.to_u32(), mut b, mut n) }
+        out.push(move id)
+    }
+    out
+}
+
+pub fn SnapshotHandle.close(move snap: SnapshotHandle) needs { HemoSys } {
+    let SnapshotHandle { raw } = move snap
+    HemoSys.snapshot_destroy(raw)
+}
+
+priv fn decode_size(kind: u32, px: f32) -> hemoglyph.SizeSpec {
+    if kind == 1 { return .Fill }
+    if kind == 2 { return .Hug }
+    if kind == 3 { return .Px { px } }
+    .Unset
+}
+
+priv fn decode_style(raw: HemoStyleInfo) -> hemoglyph.StyleSpec {
+    let f = raw.has_flags
+    hemoglyph.StyleSpec {
+        has_width: (f & HEMO_STYLE_HAS_WIDTH) != 0
+        width: decode_size(raw.width_kind, raw.width_px)
+        has_height: (f & HEMO_STYLE_HAS_HEIGHT) != 0
+        height: decode_size(raw.height_kind, raw.height_px)
+        has_min_w: (f & HEMO_STYLE_HAS_MIN_W) != 0
+        min_w: raw.min_w
+        has_max_w: (f & HEMO_STYLE_HAS_MAX_W) != 0
+        max_w: raw.max_w
+        has_min_h: (f & HEMO_STYLE_HAS_MIN_H) != 0
+        min_h: raw.min_h
+        has_max_h: (f & HEMO_STYLE_HAS_MAX_H) != 0
+        max_h: raw.max_h
+        has_padding: (f & HEMO_STYLE_HAS_PADDING) != 0
+        pad_top: raw.pad_top
+        pad_right: raw.pad_right
+        pad_bottom: raw.pad_bottom
+        pad_left: raw.pad_left
+        has_gap: (f & HEMO_STYLE_HAS_GAP) != 0
+        gap: raw.gap
+        has_align: (f & HEMO_STYLE_HAS_ALIGN) != 0
+        align: raw.align
+        has_justify: (f & HEMO_STYLE_HAS_JUSTIFY) != 0
+        justify: raw.justify
+        has_fill: (f & HEMO_STYLE_HAS_FILL) != 0
+        fill_rgba: raw.fill_rgba
+        has_color: (f & HEMO_STYLE_HAS_COLOR) != 0
+        color_rgba: raw.color_rgba
+        has_font_size: (f & HEMO_STYLE_HAS_FONT_SIZE) != 0
+        font_size: raw.font_size
+        has_font_weight: (f & HEMO_STYLE_HAS_FONT_WEIGHT) != 0
+        font_weight: raw.font_weight
+        has_radius: (f & HEMO_STYLE_HAS_RADIUS) != 0
+        radius: raw.radius
+        has_border: (f & HEMO_STYLE_HAS_BORDER) != 0
+        border_width: raw.border_width
+        border_rgba: raw.border_rgba
+        has_opacity: (f & HEMO_STYLE_HAS_OPACITY) != 0
+        opacity: raw.opacity
+        has_visible: (f & HEMO_STYLE_HAS_VISIBLE) != 0
+        visible: raw.visible != 0
+        has_hover_fill: (f & HEMO_STYLE_HAS_HOVER_FILL) != 0
+        hover_fill_rgba: raw.hover_fill_rgba
+        has_hover_color: (f & HEMO_STYLE_HAS_HOVER_COLOR) != 0
+        hover_color_rgba: raw.hover_color_rgba
+        has_pressed_fill: (f & HEMO_STYLE_HAS_PRESSED_FILL) != 0
+        pressed_fill_rgba: raw.pressed_fill_rgba
+    }
+}
+
+/// Decode a zero-JSON `SnapshotHandle` into a pure-Blood `hemoglyph.HemoTree`.
+pub fn SnapshotHandle.decode_tree(snap: SnapshotHandle, dark_mode: bool) -> hemoglyph.HemoTree needs { HemoSys } {
+    let meta = snap.meta()
+    let glyph = snap.glyph_name()
+    let store = snap.store_name()
+    let theme_name = snap.theme_name()
+    let dark_flag: u32 = if dark_mode { 1 } else { 0 }
+
+    let nodes: Vec<hemoglyph.HemoNode> = Vec.with_capacity(meta.node_count.to_u64())
+    for i in 0..meta.node_count.to_u64() {
+        let idx = i.to_u32()
+        let info = HemoNodeInfo {}
+        let _ = HemoSys.snapshot_node_info(snap.raw, idx, mut info)
+
+        let key = read_str_with { mut b, mut n => HemoSys.snapshot_node_key(snap.raw, idx, mut b, mut n) }
+        let prim_name = read_str_with { mut b, mut n => HemoSys.snapshot_node_prim(snap.raw, idx, mut b, mut n) }
+        let role = read_str_with { mut b, mut n => HemoSys.snapshot_node_role(snap.raw, idx, mut b, mut n) }
+        let kind = hemoglyph.element_kind_from_name(prim_name)
+
+        let children: Vec<u32> = Vec.with_capacity(info.child_count.to_u64())
+        for c in 0..info.child_count.to_u64() {
+            let child_idx: u32 = 0
+            let _ = HemoSys.snapshot_node_child(snap.raw, idx, c.to_u32(), mut child_idx)
+            children.push(child_idx)
+        }
+
+        let props: Vec<hemoglyph.NamedProp> = Vec.with_capacity(info.prop_count.to_u64())
+        for p in 0..info.prop_count.to_u64() {
+            let p_idx = p.to_u32()
+            let pinfo = HemoPropInfo {}
+            let _ = HemoSys.snapshot_node_prop_info(snap.raw, idx, p_idx, mut pinfo)
+            let pname = read_str_with { mut b, mut n => HemoSys.snapshot_node_prop_name(snap.raw, idx, p_idx, mut b, mut n) }
+            let val = if pinfo.kind == HEMO_PROP_UNIT {
+                hemoglyph.PropVal.Unit
+            } else if pinfo.kind == HEMO_PROP_BOOL {
+                hemoglyph.PropVal.Bool { v: pinfo.bool_val != 0 }
+            } else if pinfo.kind == HEMO_PROP_INT {
+                hemoglyph.PropVal.Int { v: pinfo.int_val }
+            } else if pinfo.kind == HEMO_PROP_FLOAT {
+                hemoglyph.PropVal.Float { v: pinfo.float_val }
+            } else if pinfo.kind == HEMO_PROP_STRING {
+                let s = read_str_with { mut b, mut n => HemoSys.snapshot_node_prop_str(snap.raw, idx, p_idx, mut b, mut n) }
+                hemoglyph.PropVal.Str { v: move s }
+            } else if pinfo.kind == HEMO_PROP_FLOAT_LIST {
+                let items: Vec<f64> = Vec.with_capacity(pinfo.list_len.to_u64())
+                for e in 0..pinfo.list_len.to_u64() {
+                    let fv: f64 = 0.0
+                    let _ = HemoSys.snapshot_node_prop_float_at(snap.raw, idx, p_idx, e.to_u32(), mut fv)
+                    items.push(fv)
+                }
+                hemoglyph.PropVal.FloatList { items: move items }
+            } else if pinfo.kind == HEMO_PROP_STYLE {
+                hemoglyph.PropVal.Style
+            } else {
+                hemoglyph.PropVal.Other
+            }
+            props.push(hemoglyph.NamedProp { name: move pname, val: move val })
+        }
+
+        let events: Vec<hemoglyph.EventBinding> = Vec.with_capacity(info.event_count.to_u64())
+        for ev in 0..info.event_count.to_u64() {
+            let ev_idx = ev.to_u32()
+            let ename = read_str_with { mut b, mut n => HemoSys.snapshot_node_event_name(snap.raw, idx, ev_idx, mut b, mut n) }
+            let aid = read_str_with { mut b, mut n => HemoSys.snapshot_node_event_action_id(snap.raw, idx, ev_idx, mut b, mut n) }
+            events.push(hemoglyph.EventBinding { event: move ename, action_id: move aid })
+        }
+
+        let has_style = info.has_style != 0
+        let style = if has_style {
+            let raw_style = HemoStyleInfo {}
+            let _ = HemoSys.snapshot_node_style(snap.raw, idx, dark_flag, mut raw_style)
+            decode_style(raw_style)
+        } else {
+            hemoglyph.StyleSpec {}
+        }
+
+        nodes.push(hemoglyph.HemoNode {
+            index: idx
+            key: move key
+            prim_name: move prim_name
+            kind
+            role: move role
+            props: move props
+            events: move events
+            has_style
+            style
+            children: move children
+        })
+    }
+
+    hemoglyph.HemoTree {
+        revision: meta.revision
+        glyph: move glyph
+        store: move store
+        theme_name: move theme_name
+        root_index: meta.root_index
+        nodes: move nodes
+    }
+}
+
+pub linear struct CommitHandle {
+    priv raw: std.ffi.MutPtr<u8>
+}
+
+pub fn CommitHandle.info(commit: CommitHandle) -> HemoCommitInfo needs { HemoSys } {
+    let info = HemoCommitInfo {}
+    let _ = HemoSys.commit_info(commit.raw, mut info)
+    info
+}
+
+pub fn CommitHandle.diff_json(commit: CommitHandle) -> str needs { HemoSys } {
+    read_str_with { mut b, mut n => HemoSys.commit_diff_json(commit.raw, mut b, mut n) }
+}
+
+pub fn CommitHandle.snapshot(commit: CommitHandle) -> SnapshotHandle needs { HemoSys } fails { BridgeError } {
+    let .Some(ptr) = HemoSys.commit_snapshot(commit.raw) else {
+        fail BridgeError { code: HEMO_ERR_RUNTIME, json: "{\"code\":8,\"message\":\"commit snapshot unavailable\"}" }
+    }
+    SnapshotHandle { raw: ptr }
+}
+
+pub fn CommitHandle.close(move commit: CommitHandle) needs { HemoSys } {
+    let CommitHandle { raw } = move commit
+    HemoSys.commit_destroy(raw)
+}
+
+pub linear struct PolledEvent {
+    pub info: HemoEventInfo
+    pub snapshot: Option<SnapshotHandle>
+    pub error: Option<BridgeError>
+}
+
+pub fn PolledEvent.close(move ev: PolledEvent) needs { HemoSys } {
+    let PolledEvent { info: _, snapshot, error: _ } = move ev
+    match move snapshot {
+        .Some(s) => s.close()
+        .None => ()
+    }
+}
+
+pub linear struct SessionHandle {
+    priv raw: std.ffi.MutPtr<u8>
+}
+
+pub fn SessionHandle.create(source: str, config_json: str) -> SessionHandle needs { HemoSys } fails { BridgeError } {
+    SessionHandle.create_with_abi(HEMO_ABI_VERSION, source, config_json)?
+}
+
+pub fn SessionHandle.create_with_abi(abi_ver: u32, source: str, config_json: str) -> SessionHandle needs { HemoSys } fails { BridgeError } {
+    let src_bytes = std.bytes.of_str(source)
+    let cfg_bytes = std.bytes.of_str(config_json)
+    let .Some(ptr) = HemoSys.session_create(abi_ver, src_bytes, cfg_bytes) else {
+        fail last_bridge_error()
+    }
+    SessionHandle { raw: ptr }
+}
+
+pub fn SessionHandle.wake_fd(sess: SessionHandle) -> i32 needs { HemoSys } {
+    HemoSys.session_wake_fd(sess.raw)
+}
+
+pub fn SessionHandle.drain_wake(sess: SessionHandle) needs { HemoSys } {
+    HemoSys.session_drain_wake(sess.raw)
+}
+
+pub fn SessionHandle.current_snapshot(sess: SessionHandle) -> SnapshotHandle needs { HemoSys } fails { BridgeError } {
+    let .Some(ptr) = HemoSys.session_current_snapshot(sess.raw) else {
+        fail last_bridge_error()
+    }
+    SnapshotHandle { raw: ptr }
+}
+
+pub fn SessionHandle.invoke_action_sync(sess: SessionHandle, action_id: str, payload_json: str) -> CommitHandle needs { HemoSys } fails { BridgeError } {
+    let aid_bytes = std.bytes.of_str(action_id)
+    let pay_bytes = std.bytes.of_str(payload_json)
+    let .Some(ptr) = HemoSys.session_invoke_action_sync(sess.raw, aid_bytes, pay_bytes) else {
+        fail last_bridge_error()
+    }
+    CommitHandle { raw: ptr }
+}
+
+pub fn SessionHandle.dispatch_action_async(sess: SessionHandle, action_id: str, payload_json: str) -> u64 needs { HemoSys } fails { BridgeError } {
+    let aid_bytes = std.bytes.of_str(action_id)
+    let pay_bytes = std.bytes.of_str(payload_json)
+    let req_id: u64 = 0
+    let rc = HemoSys.session_dispatch_action_async(sess.raw, aid_bytes, pay_bytes, mut req_id)
+    if rc != HEMO_OK { fail last_bridge_error() }
+    req_id
+}
+
+pub fn SessionHandle.reload_sync(sess: SessionHandle, source: str) needs { HemoSys } fails { BridgeError } {
+    let src_bytes = std.bytes.of_str(source)
+    let rc = HemoSys.session_reload_sync(sess.raw, src_bytes)
+    if rc != HEMO_OK { fail last_bridge_error() }
+}
+
+pub fn SessionHandle.dispatch_reload_async(sess: SessionHandle, source: str) -> u64 needs { HemoSys } fails { BridgeError } {
+    let src_bytes = std.bytes.of_str(source)
+    let req_id: u64 = 0
+    let rc = HemoSys.session_dispatch_reload_async(sess.raw, src_bytes, mut req_id)
+    if rc != HEMO_OK { fail last_bridge_error() }
+    req_id
+}
+
+pub fn SessionHandle.store_json(sess: SessionHandle, store: str) -> str needs { HemoSys } {
+    let store_bytes = std.bytes.of_str(store)
+    read_str_with { mut b, mut n => HemoSys.session_store_json(sess.raw, store_bytes, mut b, mut n) }
+}
+
+pub fn SessionHandle.poll_event(sess: SessionHandle) -> Option<PolledEvent> needs { HemoSys } {
+    let info = HemoEventInfo {}
+    let snap_ptr = std.ffi.MutPtr.null<u8>()
+    let rc = HemoSys.session_poll_event(sess.raw, mut info, mut snap_ptr)
+    if rc != HEMO_OK { return .None }
+    let snap: Option<SnapshotHandle> = if info.has_snapshot != 0 && !snap_ptr.is_null() {
+        .Some(SnapshotHandle { raw: snap_ptr })
+    } else {
+        .None
+    }
+    let err: Option<BridgeError> = if info.kind == HEMO_EVENT_ERROR {
+        .Some(last_bridge_error())
+    } else {
+        .None
+    }
+    .Some(PolledEvent { info, snapshot: move snap, error: move err })
+}
+
+pub fn SessionHandle.close(move sess: SessionHandle) needs { HemoSys } {
+    let SessionHandle { raw } = move sess
+    HemoSys.session_destroy(raw)
+}

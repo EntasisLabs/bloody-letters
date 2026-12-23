@@ -1,0 +1,101 @@
+name: Release Hemoglyph Capability
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  BLOOD_VERSION: "0.0.20"
+
+jobs:
+  build-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            blood_host: macos-arm64
+            bin_name: hemoglyph-darwin-arm64
+          - os: ubuntu-24.04
+            blood_host: linux-x86_64
+            bin_name: hemoglyph-linux-x86_64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Blood v${{ env.BLOOD_VERSION }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          archive="blood-${BLOOD_VERSION}-${{ matrix.blood_host }}.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}"
+          curl -fsSL "$base/$archive" -o "$tmp/$archive"
+          curl -fsSL "$base/SHA256SUMS.txt" -o "$tmp/SHA256SUMS.txt"
+          (cd "$tmp" && grep "  $archive\$" SHA256SUMS.txt | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -))
+          mkdir -p "$HOME/.local/blood"
+          tar -xzf "$tmp/$archive" -C "$HOME/.local/blood"
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+
+      - name: Build native binary
+        run: ./scripts/build.sh
+
+      - name: Upload platform binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.bin_name }}
+          path: bin/${{ matrix.bin_name }}
+
+  pack-and-publish:
+    needs: build-platform
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: staged-bins
+
+      - name: Assemble universal multi-platform capability archive and SHA256SUMS
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          MANIFEST_VER=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' capability.json | head -1)
+          if [ "$VERSION" != "$MANIFEST_VER" ]; then
+            echo "Tag v$VERSION does not match capability.json version $MANIFEST_VER" >&2
+            exit 1
+          fi
+
+          STAGE=$(mktemp -d)
+          PKG="$STAGE/hemoglyph-${VERSION}"
+          mkdir -p "$PKG/bin" "$PKG/catalog" "$PKG/templates"
+          cp capability.json README.md "$PKG/"
+          cp -R catalog/. "$PKG/catalog/"
+          cp -R templates/. "$PKG/templates/"
+          cp bin/hemoglyph "$PKG/bin/hemoglyph"
+          cp staged-bins/hemoglyph-darwin-arm64/hemoglyph-darwin-arm64 "$PKG/bin/"
+          cp staged-bins/hemoglyph-linux-x86_64/hemoglyph-linux-x86_64 "$PKG/bin/"
+          chmod +x "$PKG/bin/"*
+
+          mkdir -p dist
+          ARCHIVE="hemoglyph-${VERSION}.tar.gz"
+          tar -czf "dist/$ARCHIVE" -C "$STAGE" "hemoglyph-${VERSION}"
+          (cd dist && sha256sum "$ARCHIVE" > SHA256SUMS)
+          ls -lh dist/
+          cat dist/SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/hemoglyph-*.tar.gz \
+            dist/SHA256SUMS \
+            --title "Hemoglyph ${GITHUB_REF_NAME}" \
+            --generate-notes

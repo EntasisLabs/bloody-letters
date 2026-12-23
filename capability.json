@@ -1,0 +1,36 @@
+{
+  "$schema": "grapheme.capability/v1",
+  "id": "hemoglyph",
+  "version": "0.1.0",
+  "grapheme_version": ">=0.15.0",
+  "runtime": {
+    "kind": "native",
+    "native_bin": "bin/hemoglyph"
+  },
+  "cli": {
+    "command": "hemoglyph",
+    "summary": "Native Blood GPU-accelerated UI renderer for Grapheme applications"
+  },
+  "compiler": {
+    "element_catalog": "catalog/v1.json",
+    "modules": []
+  },
+  "grants": {
+    "requires": [
+      "exec.native",
+      "fs.read"
+    ]
+  },
+  "templates": [
+    {
+      "id": "starter",
+      "summary": "Reactive counter application rendered natively with Hemoglyph and Blood UI",
+      "dir": "templates/starter"
+    },
+    {
+      "id": "form",
+      "summary": "Multi-layout application showcasing Column, Row, Stack, Grid, TextField, and themes",
+      "dir": "templates/form"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Hemoglyph multi-platform native launcher for grapheme.capability/v1.
+# Resolves the host-specific Blood binary bundled in this capability package.
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+ARCH=$(uname -m)
+
+case "$ARCH" in
+  x86_64|amd64) ARCH="x86_64" ;;
+  arm64|aarch64) ARCH="arm64" ;;
+esac
+
+CANDIDATE_PLATFORM="$SCRIPT_DIR/hemoglyph-${OS}-${ARCH}"
+CANDIDATE_DEFAULT="$SCRIPT_DIR/hemoglyph-bin"
+
+if [ -x "$CANDIDATE_PLATFORM" ]; then
+  exec "$CANDIDATE_PLATFORM" "$@"
+elif [ -x "$CANDIDATE_DEFAULT" ]; then
+  exec "$CANDIDATE_DEFAULT" "$@"
+else
+  echo "hemoglyph: native binary not found for ${OS}-${ARCH} in $SCRIPT_DIR" >&2
+  echo "hemoglyph: run ./scripts/build.sh or install a release archive for your platform." >&2
+  exit 127
+fi

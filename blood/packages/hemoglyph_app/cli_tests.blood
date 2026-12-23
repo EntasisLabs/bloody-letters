@@ -1,0 +1,60 @@
+/// Unit tests for CLI parsing, TOML extraction, payload encoding, and Blood codegen preview.
+namespace hemoglyph_app
+
+test "parse_args supports both subcommand-first and directory-first orderings" {
+    let o1 = parse_args(["run", "my-app", "--headless", "--light"])
+    assert o1.command == .Run
+    assert o1.target_path == "my-app"
+    assert o1.headless
+    assert !o1.dark_mode
+
+    let o2 = parse_args(["my-app", "dev", "--glyph", "CounterApp"])
+    assert o2.command == .Dev
+    assert o2.target_path == "my-app"
+    assert o2.glyph == "CounterApp"
+
+    let o3 = parse_args(["build", "examples/counter.gr", "--out", "dist-out", "--emit-blood"])
+    assert o3.command == .Build
+    assert o3.target_path == "examples/counter.gr"
+    assert o3.out_dir == "dist-out"
+    assert o3.emit_blood
+}
+
+test "extract_toml_main reads main entry from grapheme.toml" {
+    let toml = """
+[project]
+name = "demo"
+main = "src/main.gr"
+"""
+    assert extract_toml_main(toml) == "src/main.gr"
+    assert extract_toml_main("[project]\nname = \"x\"\n") == "app.gr"
+}
+
+test "json_escape and text_change_payload_json produce valid escaped JSON" {
+    assert text_change_payload_json("hello \"world\"\nline2") == "{\"value\":\"hello \\\"world\\\"\\nline2\"}"
+}
+
+test "emit_blood_module generates reusable Blood module targeting hemoglyph.HemoTree" {
+    let n = hemoglyph.HemoNode {
+        index: 0, key: "V", prim_name: "Text", kind: .Text, role: "text"
+        props: [hemoglyph.NamedProp { name: "content", val: .Str { v: "Hi" } }]
+        events: [], has_style: false, style: hemoglyph.StyleSpec {}, children: []
+    }
+    let tree = hemoglyph.HemoTree {
+        revision: 0, glyph: "App", store: "S", theme_name: "", root_index: 0, nodes: [n]
+    }
+    let code = emit_blood_module(tree, "demo_gen")
+    assert code.contains("namespace demo_gen")
+    assert code.contains("pub fn build_tree() -> hemoglyph.HemoTree")
+    assert code.contains("prim_name: \"Text\"")
+}
+
+test "apply_mount_context extracts project_root and grants from GRAPHEME_MOUNT_CONTEXT" {
+    let opts = parse_args(["run", "--headless"])
+    let ctx = "{\"command\":\"hemoglyph\",\"project_root\":\"/tmp/demo\",\"grants\":[\"exec.native\",\"fs.read:./\",\"http.get:api.example.com\"]}"
+    apply_mount_context(mut opts, ctx)
+    assert opts.project_root == "/tmp/demo"
+    assert opts.grants.len() == 3
+    assert opts.grants[0] == "exec.native"
+    assert opts.grants[2] == "http.get:api.example.com"
+}

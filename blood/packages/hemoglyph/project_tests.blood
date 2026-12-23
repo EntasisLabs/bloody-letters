@@ -1,0 +1,246 @@
+/// Headless Blood UI projection tests using `ui.Scene`, `ui.FakeShell`, and `ui.OutlineText`.
+namespace hemoglyph
+
+struct HeadlessHost {
+    tree: HemoTree
+    dark_mode: bool = true
+    error_banner: Option<str> = .None
+    dispatched: Vec<str> = []
+    last_text_value: str = ""
+}
+
+priv fn host_draw(s: HeadlessHost, mut v: ui.View<HemoMsg>) {
+    project_tree(s.tree, s.dark_mode, s.error_banner, mut v)
+}
+
+priv fn host_on(mut s: HeadlessHost, move msg: HemoMsg, move cmds: ui.Cmds<HemoMsg>) -> ui.Cmds<HemoMsg> {
+    match move msg {
+        .Click { action_id } => s.dispatched.push(move action_id)
+        .TextChange { action_id, value } => {
+            s.dispatched.push(move action_id)
+            s.last_text_value = move value
+        }
+        .TextSubmit { action_id, value } => {
+            s.dispatched.push(move action_id)
+            s.last_text_value = move value
+        }
+        .ToggleTheme => s.dark_mode = !s.dark_mode
+        .DismissError => s.error_banner = .None
+        _ => ()
+    }
+    move cmds
+}
+
+priv fn sample_counter_tree(count: i64) -> HemoTree {
+    let double = count * 2
+    let n_text = HemoNode {
+        index: 0
+        key: "CounterView/value"
+        prim_name: "Text"
+        kind: .Text
+        role: "text"
+        props: [NamedProp { name: "content", val: .Str { v: "Count: ${count} (doubled: ${double})" } }]
+        events: []
+        has_style: false
+        style: StyleSpec {}
+        children: []
+    }
+    let n_inc = HemoNode {
+        index: 1
+        key: "CounterView/actions/increment"
+        prim_name: "Button"
+        kind: .Button
+        role: "button"
+        props: [
+            NamedProp { name: "label", val: .Str { v: "Increment" } }
+            NamedProp { name: "variant", val: .Str { v: "primary" } }
+        ]
+        events: [EventBinding { event: "click", action_id: "CounterView/actions/increment#click@1" }]
+        has_style: false
+        style: StyleSpec {}
+        children: []
+    }
+    let n_add5 = HemoNode {
+        index: 2
+        key: "CounterView/actions/add_five"
+        prim_name: "Button"
+        kind: .Button
+        role: "button"
+        props: [NamedProp { name: "label", val: .Str { v: "Add 5" } }]
+        events: [EventBinding { event: "click", action_id: "CounterView/actions/add_five#click@1" }]
+        has_style: false
+        style: StyleSpec {}
+        children: []
+    }
+    let n_row = HemoNode {
+        index: 3
+        key: "CounterView/actions"
+        prim_name: "Row"
+        kind: .Row
+        role: "group"
+        props: [NamedProp { name: "gap", val: .Int { v: 4 } }]
+        events: []
+        has_style: false
+        style: StyleSpec {}
+        children: [1, 2]
+    }
+    let n_col = HemoNode {
+        index: 4
+        key: "CounterView"
+        prim_name: "Column"
+        kind: .Column
+        role: "group"
+        props: [NamedProp { name: "gap", val: .Int { v: 8 } }]
+        events: []
+        has_style: false
+        style: StyleSpec {}
+        children: [0, 3]
+    }
+    HemoTree {
+        revision: count.to_u64()
+        glyph: "CounterApp"
+        store: "Counter"
+        theme_name: ""
+        root_index: 4
+        nodes: [n_text, n_inc, n_add5, n_row, n_col]
+    }
+}
+
+test "headless counter projection mounts, lays out, and dispatches click action" {
+    let host = HeadlessHost { tree: sample_counter_tree(0) }
+    let w = ui.Scene.open<HemoMsg>(64, 480.0, 360.0)
+    let sh = ui.FakeShell {}
+
+    w.step_with(host, mut sh, ui.OutlineText {}, host_draw)
+    assert sh.presented == 1
+    assert sh.runs >= 3
+    assert sh.hits >= 2
+
+    let inc_id = ui.key("__hemoglyph_root")
+        .child("CounterView")
+        .child("CounterView/actions")
+        .child("CounterView/actions/increment")
+    let .Some(rect) = w.rect_of(inc_id) else { assert false; return }
+    assert rect.w > 0.0 && rect.h > 0.0
+
+    // Activate button via synthetic pointer press+release at button center.
+    let cx = rect.x + rect.w * 0.5
+    let cy = rect.y + rect.h * 0.5
+    w.input_with(mut host, ui.Input.Down { x: cx, y: cy }, host_draw, host_on)
+    w.input_with(mut host, ui.Input.Up { x: cx, y: cy }, host_draw, host_on)
+
+    assert host.dispatched.len() == 1
+    assert host.dispatched[0] == "CounterView/actions/increment#click@1"
+}
+
+test "all MVP layout containers and widgets project headlessly (Column, Row, Stack, Grid, Text, Button, TextField, Spacer)" {
+    let title = HemoNode {
+        index: 0, key: "V/banner/title", prim_name: "Text", kind: .Text, role: "text"
+        props: [NamedProp { name: "content", val: .Str { v: "Showcase" } }, NamedProp { name: "role", val: .Str { v: "title" } }]
+        events: [], has_style: true, style: StyleSpec { has_color: true, color_rgba: 0xF2F4F8FF }, children: []
+    }
+    let stack = HemoNode {
+        index: 1, key: "V/banner", prim_name: "Stack", kind: .Stack, role: "group"
+        props: [NamedProp { name: "label", val: .Str { v: "Banner" } }]
+        events: [], has_style: true, style: StyleSpec { has_padding: true, pad_top: 12.0, pad_right: 12.0, pad_bottom: 12.0, pad_left: 12.0, has_fill: true, fill_rgba: 0x1C2026FF, has_radius: true, radius: 8.0 }
+        children: [0]
+    }
+    let tf = HemoNode {
+        index: 2, key: "V/grid/name", prim_name: "TextField", kind: .TextField, role: "textbox"
+        props: [NamedProp { name: "value", val: .Str { v: "Ada" } }, NamedProp { name: "label", val: .Str { v: "Name" } }]
+        events: [EventBinding { event: "change", action_id: "V/grid/name#change@1" }]
+        has_style: false, style: StyleSpec {}, children: []
+    }
+    let btn = HemoNode {
+        index: 3, key: "V/grid/go", prim_name: "Button", kind: .Button, role: "button"
+        props: [NamedProp { name: "label", val: .Str { v: "Submit" } }, NamedProp { name: "variant", val: .Str { v: "primary" } }]
+        events: [EventBinding { event: "click", action_id: "V/grid/go#click@1" }]
+        has_style: false, style: StyleSpec {}, children: []
+    }
+    let grid = HemoNode {
+        index: 4, key: "V/grid", prim_name: "Grid", kind: .Grid, role: "group"
+        props: [NamedProp { name: "columns", val: .FloatList { items: [1.0, 1.0] } }, NamedProp { name: "gap", val: .Int { v: 12 } }]
+        events: [], has_style: false, style: StyleSpec {}, children: [2, 3]
+    }
+    let sp = HemoNode {
+        index: 5, key: "V/sp", prim_name: "Spacer", kind: .Spacer, role: "presentation"
+        props: [NamedProp { name: "size", val: .Int { v: 16 } }]
+        events: [], has_style: false, style: StyleSpec {}, children: []
+    }
+    let root = HemoNode {
+        index: 6, key: "V", prim_name: "Column", kind: .Column, role: "group"
+        props: [NamedProp { name: "gap", val: .Int { v: 10 } }]
+        events: [], has_style: false, style: StyleSpec {}, children: [1, 4, 5]
+    }
+    let tree = HemoTree {
+        revision: 0, glyph: "App", store: "S", theme_name: "CrimsonTheme", root_index: 6
+        nodes: [title, stack, tf, btn, grid, sp, root]
+    }
+
+    let diags = validate_tree(tree)
+    assert diags.is_empty()
+
+    let host = HeadlessHost { tree: move tree, dark_mode: false }
+    let w = ui.Scene.open<HemoMsg>(128, 600.0, 400.0)
+    let sh = ui.FakeShell {}
+    w.step_with(host, mut sh, ui.OutlineText {}, host_draw)
+    assert sh.presented == 1
+
+    // Verify Grid laid out the two columns side by side (btn.x > tf.x).
+    let tf_id = ui.key("__hemoglyph_root").child("V").child("V/grid").child("V/grid/name")
+    let btn_id = ui.key("__hemoglyph_root").child("V").child("V/grid").child("V/grid/go")
+    let .Some(tf_rect) = w.rect_of(tf_id) else { assert false; return }
+    let .Some(btn_rect) = w.rect_of(btn_id) else { assert false; return }
+    assert tf_rect.w > 0.0 && btn_rect.w > 0.0
+    assert btn_rect.x > tf_rect.x
+}
+
+test "validation rejects unsupported elements and unsupported properties with structured diagnostics" {
+    let bad_el = HemoNode {
+        index: 0, key: "V/video", prim_name: "VideoPlayer", kind: .Unknown, role: "group"
+        props: [], events: [], has_style: false, style: StyleSpec {}, children: []
+    }
+    let bad_prop = HemoNode {
+        index: 1, key: "V/btn", prim_name: "Button", kind: .Button, role: "button"
+        props: [
+            NamedProp { name: "label", val: .Str { v: "Click" } }
+            NamedProp { name: "blink", val: .Bool { v: true } }
+        ]
+        events: [], has_style: false, style: StyleSpec {}, children: []
+    }
+    let root = HemoNode {
+        index: 2, key: "V", prim_name: "Column", kind: .Column, role: "group"
+        props: [], events: [], has_style: false, style: StyleSpec {}, children: [0, 1]
+    }
+    let tree = HemoTree {
+        revision: 0, glyph: "App", store: "S", theme_name: "", root_index: 2
+        nodes: [bad_el, bad_prop, root]
+    }
+
+    let diags = validate_tree(tree)
+    assert diags.len() == 2
+    assert diags[0].code == "HEMO_E_UNSUPPORTED_ELEMENT"
+    assert diags[0].element == "VideoPlayer"
+    assert diags[1].code == "HEMO_E_UNSUPPORTED_PROP"
+    assert diags[1].prop == "blink"
+}
+
+test "dev error overlay renders without destroying mounted UI" {
+    let host = HeadlessHost {
+        tree: sample_counter_tree(1)
+        error_banner: .Some("compile error: unexpected token on line 14")
+    }
+    let w = ui.Scene.open<HemoMsg>(64, 480.0, 360.0)
+    let sh = ui.FakeShell {}
+    w.step_with(host, mut sh, ui.OutlineText {}, host_draw)
+
+    let overlay_id = ui.key("__hemoglyph_root").child("__hemoglyph_error_overlay")
+    let inc_id = ui.key("__hemoglyph_root")
+        .child("CounterView")
+        .child("CounterView/actions")
+        .child("CounterView/actions/increment")
+    let .Some(ov_rect) = w.rect_of(overlay_id) else { assert false; return }
+    let .Some(inc_rect) = w.rect_of(inc_id) else { assert false; return }
+    assert ov_rect.h > 0.0
+    assert inc_rect.h > 0.0
+}

@@ -1,0 +1,99 @@
+// Multi-layout Hemoglyph showcase: Column, Row, Stack, Grid, Text, Button, TextField, Styling, Themes
+
+theme CrimsonTheme {
+  bg: "#f7f5f2"
+  card: "#ffffff"
+  ink: "#18181b"
+  muted: "#52525b"
+  accent: "#b91c1c"
+  border: "#e4e4e7"
+  dark {
+    bg: "#111318"
+    card: "#1b1f27"
+    ink: "#f4f4f5"
+    muted: "#a1a1aa"
+    accent: "#ef4444"
+    border: "#2e3440"
+  }
+}
+
+state FormState {
+  name: String = ""
+  note: String = ""
+  submitted_count: Int = 0
+  derive double_submissions: Int = $submitted_count * 2
+}
+
+mutation SetName($value: String) on FormState {
+  apply { name: $value }
+}
+
+mutation SetNote($value: String) on FormState {
+  apply { note: $value }
+}
+
+mutation Submit on FormState {
+  apply { submitted_count: $submitted_count + 1 }
+}
+
+mutation Clear on FormState {
+  apply { name: "", note: "" }
+}
+
+view FormView on FormState {
+  Column(gap: 16) {
+    style {
+      padding: 20
+      fill: CrimsonTheme.bg
+    }
+    banner: Stack(label: "Header Banner") {
+      style {
+        padding: 16
+        fill: CrimsonTheme.card
+        radius: 10
+        border: { width: 1, color: CrimsonTheme.border }
+      }
+      title: Text(content: "Hemoglyph Showcase", role: "title") {
+        style {
+          size: 20
+          weight: bold
+          color: CrimsonTheme.ink
+        }
+      }
+    }
+    fields: Grid(columns: [1.0, 1.0], gap: 12) {
+      name_field: TextField(value: $name, placeholder: "Enter your name", label: "Name") {
+        on change: SetName
+      }
+      note_field: TextField(value: $note, placeholder: "Short note", label: "Note") {
+        on change: SetNote
+      }
+    }
+    preview: Column(gap: 6) {
+      style {
+        padding: 12
+        fill: CrimsonTheme.card
+        radius: 8
+      }
+      greeting_text: Text("Hello, {$name}!") {
+        style { color: CrimsonTheme.ink }
+      }
+      meta_text: Text(content: "Submissions: {$submitted_count} (2x: {$double_submissions})", role: "caption") {
+        style { color: CrimsonTheme.muted }
+      }
+    }
+    actions: Row(gap: 8) {
+      submit_btn: Button(label: "Submit", variant: "primary") {
+        on click: Submit
+      }
+      clear_btn: Button(label: "Clear", variant: "secondary") {
+        on click: Clear
+      }
+    }
+  }
+}
+
+glyph FormApp on FormState theme CrimsonTheme {
+  expose SetName, SetNote, Submit, Clear
+  FormView
+}

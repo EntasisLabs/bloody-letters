@@ -1,0 +1,411 @@
+/// Native Blood GPU desktop application and CLI entrypoint for Hemoglyph.
+///
+/// Orchestrates:
+/// - `run`: mounts `.gr` via `hemoglyph_ffi.SessionHandle` and opens a Blood GPU
+///   window (`ui.app.Runner`) with zero-polling FD wakeups (`sh.fd(wake_fd)`), or
+///   executes headlessly under `--headless`.
+/// - `dev`: adds non-blocking file polling + asynchronous hot reload with automatic
+///   checkpoint rollback and an in-window diagnostic error banner overlay.
+/// - `build`: compiles and seals a verified Grapheme artifact into `dist/` (avoiding
+///   `build/` directory collisions with `grapheme-cli`), with optional `--emit-blood`.
+namespace hemoglyph_app
+
+@derive(Copy, Eq, Hash)
+priv enum WinId { Main }
+
+priv struct AppState {
+    tree: hemoglyph.HemoTree
+    dark_mode: bool
+    dev_mode: bool
+    source_path: str
+    last_source: str
+    window_title: str
+    error_banner: Option<str> = .None
+    pending_actions: Vec<(str, str)> = []
+    pending_reload_source: Option<str> = .None
+}
+
+priv fn write_stdout(s: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => () }
+}
+
+priv fn write_stderr(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(s)
+}
+
+priv fn resolve_entry_file(opts: CliOptions) -> (str, str) needs { std.sys.Fs } {
+    let target = if opts.target_path.is_empty() { "." } else { opts.target_path }
+    if target.ends_with(".gr") {
+        let parent = try { std.path.parent(target)? } catch { NotFound { .. } => "." }
+        return (target.clone(), parent)
+    }
+    let toml_path = std.path.join(target, "grapheme.toml")
+    if try { std.sys.Fs.exists(toml_path)? } catch { std.sys.IoError { .. } => false } {
+        let toml_text = try { std.sys.Fs.read_text(toml_path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        let main_rel = extract_toml_main(toml_text)
+        return (std.path.join(target, main_rel), target.clone())
+    }
+    (std.path.join(target, "app.gr"), target.clone())
+}
+
+priv fn run_headless(source: str, opts: CliOptions) -> u8 needs { hemoglyph_ffi.HemoSys, std.sys.Stdio } {
+    let cfg = build_session_config_json(opts)
+    let sess = try {
+        hemoglyph_ffi.SessionHandle.create(source, cfg)?
+    } catch {
+        hemoglyph_ffi.BridgeError { json, .. } => {
+            write_stderr("hemoglyph: failed to create session: ${json}")
+            return 1
+        }
+    }
+    defer sess.close()
+
+    let snap = try {
+        sess.current_snapshot()?
+    } catch {
+        hemoglyph_ffi.BridgeError { json, .. } => {
+            write_stderr("hemoglyph: snapshot error: ${json}")
+            return 1
+        }
+    }
+    let tree = snap.decode_tree(opts.dark_mode)
+    snap.close()
+
+    let diags = hemoglyph.validate_tree(tree)
+    if !diags.is_empty() {
+        for d in diags {
+            write_stderr("hemoglyph diagnostic [${d.code}] (${d.node_key}): ${d.message}")
+        }
+        return 1
+    }
+
+    // Execute any requested scripted actions synchronously and re-decode.
+    for raw_act in opts.actions {
+        let action_id = raw_act.clone()
+        let payload = ""
+        if raw_act.contains("|") {
+            let parts = raw_act.split("|")
+            if parts.len() >= 2 {
+                action_id = parts[0].clone()
+                payload = parts[1].clone()
+            }
+        }
+        let commit = try {
+            sess.invoke_action_sync(action_id, payload)?
+        } catch {
+            hemoglyph_ffi.BridgeError { json, .. } => {
+                write_stderr("hemoglyph: action '${action_id}' failed: ${json}")
+                return 1
+            }
+        }
+        let next_snap = try {
+            commit.snapshot()?
+        } catch {
+            hemoglyph_ffi.BridgeError { json, .. } => {
+                commit.close()
+                write_stderr("hemoglyph: commit snapshot error: ${json}")
+                return 1
+            }
+        }
+        tree = next_snap.decode_tree(opts.dark_mode)
+        next_snap.close()
+        commit.close()
+    }
+
+    // Project headlessly through Blood's retained UI slab engine.
+    let w = ui.Scene.open<hemoglyph.HemoMsg>(256, 720.0, 560.0)
+    let sh = ui.FakeShell {}
+    let dark = opts.dark_mode
+    w.step_with(tree, mut sh, ui.OutlineText {}, { t, mut v => hemoglyph.project_tree(t, dark, .None, mut v) })
+
+    let store_json = sess.store_json(tree.store)
+    let glyph_esc = json_escape(tree.glyph)
+    let store_esc = json_escape(tree.store)
+    let summary = "{\"status\":\"ok\",\"abi_version\":${hemoglyph_ffi.abi_version()},\"glyph\":\"${glyph_esc}\",\"store\":\"${store_esc}\",\"revision\":${tree.revision},\"nodes\":${tree.nodes.len()},\"presented\":${sh.presented},\"quads\":${sh.quads},\"runs\":${sh.runs},\"hits\":${sh.hits},\"store_state\":${store_json}}\n"
+    write_stdout(summary)
+    0
+}
+
+priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_mode: bool) -> u8 needs { hemoglyph_ffi.HemoSys, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    let cfg = build_session_config_json(opts)
+    let sess = try {
+        hemoglyph_ffi.SessionHandle.create(source, cfg)?
+    } catch {
+        hemoglyph_ffi.BridgeError { json, .. } => {
+            write_stderr("hemoglyph: failed to start session: ${json}")
+            return 1
+        }
+    }
+    defer sess.close()
+
+    let snap0 = try {
+        sess.current_snapshot()?
+    } catch {
+        hemoglyph_ffi.BridgeError { json, .. } => {
+            write_stderr("hemoglyph: initial snapshot failed: ${json}")
+            return 1
+        }
+    }
+    let tree0 = snap0.decode_tree(opts.dark_mode)
+    snap0.close()
+
+    let diags = hemoglyph.validate_tree(tree0)
+    let init_banner: Option<str> = if diags.is_empty() {
+        .None
+    } else {
+        .Some("${diags[0].code}: ${diags[0].message}")
+    }
+
+    let title = if dev_mode { "${tree0.glyph} — Hemoglyph (dev)" } else { "${tree0.glyph} — Hemoglyph" }
+    let wake_fd = sess.wake_fd()
+
+    let state = AppState {
+        tree: move tree0
+        dark_mode: opts.dark_mode
+        dev_mode
+        source_path: source_path.clone()
+        last_source: source.clone()
+        window_title: move title
+        error_banner: move init_banner
+    }
+
+    let runner = ui.app.Runner.open<WinId, hemoglyph.HemoMsg>()
+    defer runner.close()
+
+    while runner.next(
+        mut state,
+        { s, mut sh =>
+            sh.window(.Main, s.window_title, 720.0, 560.0)
+            sh.on_close(.Quit)
+            sh.on_quit(.Quit)
+            if wake_fd >= 0 {
+                sh.fd(wake_fd, .WorkerWake)
+            }
+            if s.dev_mode {
+                sh.every("hemoglyph_watch", std.time.millis(250), .PollWatch)
+            }
+        },
+        { _win, s, mut v =>
+            hemoglyph.project_tree(s.tree, s.dark_mode, s.error_banner, mut v)
+        },
+        { mut s, move msg, mut cmds =>
+            match move msg {
+                .Click { action_id } => {
+                    s.pending_actions.push((move action_id, ""))
+                }
+                .TextChange { action_id, value } => {
+                    if !action_id.is_empty() {
+                        s.pending_actions.push((move action_id, text_change_payload_json(value)))
+                    }
+                }
+                .TextSubmit { action_id, value } => {
+                    if !action_id.is_empty() {
+                        s.pending_actions.push((move action_id, text_change_payload_json(value)))
+                    }
+                }
+                .ToggleTheme => s.dark_mode = !s.dark_mode
+                .DismissError => s.error_banner = .None
+                .Quit => cmds.quit()
+                .WorkerWake => ()
+                .PollWatch => {
+                    if s.dev_mode && !s.source_path.is_empty() {
+                        let current_text = try { std.sys.Fs.read_text(s.source_path)? } catch { std.sys.IoError { .. } => s.last_source.clone(), std.Malformed { .. } => s.last_source.clone() }
+                        if current_text != s.last_source {
+                            s.last_source = current_text.clone()
+                            s.pending_reload_source = .Some(move current_text)
+                        }
+                    }
+                }
+            }
+        },
+    ) {
+        if runner.has_open_error(.Main) {
+            write_stderr("hemoglyph: unable to open native GPU window in this environment (pass --headless for headless mode)")
+            return 2
+        }
+
+        // Dispatch queued UI events to the off-UI-thread Grapheme worker.
+        if !state.pending_actions.is_empty() {
+            let queued = std.mem.take(mut state.pending_actions)
+            for pair in queued {
+                let (aid, pay) = pair
+                let _ = try {
+                    sess.dispatch_action_async(aid, pay)?
+                } catch {
+                    hemoglyph_ffi.BridgeError { json, .. } => {
+                        state.error_banner = .Some(move json)
+                        0u64
+                    }
+                }
+            }
+        }
+
+        if std.mem.take(mut state.pending_reload_source) is .Some(next_src) {
+            let _ = try {
+                sess.dispatch_reload_async(next_src)?
+            } catch {
+                hemoglyph_ffi.BridgeError { json, .. } => {
+                    state.error_banner = .Some(move json)
+                    0u64
+                }
+            }
+        }
+
+        // Drain all completed worker commits / intermediate task steps non-blockingly.
+        sess.drain_wake()
+        while sess.poll_event() is .Some(ev) {
+            let kind = ev.info.kind
+            let ev_err = ev.error.clone()
+            let next_tree: Option<hemoglyph.HemoTree> = match ev.snapshot {
+                .Some(ref_snap) => .Some(ref_snap.decode_tree(state.dark_mode))
+                .None => .None
+            }
+            ev.close()
+
+            if next_tree is .Some(t) {
+                let vdiags = hemoglyph.validate_tree(t)
+                if !vdiags.is_empty() {
+                    state.error_banner = .Some("${vdiags[0].code}: ${vdiags[0].message}")
+                } else if kind == hemoglyph_ffi.HEMO_EVENT_RELOAD_OK {
+                    state.error_banner = .None
+                }
+                state.tree = move t
+                runner.wake_now()
+            }
+            if kind == hemoglyph_ffi.HEMO_EVENT_ERROR {
+                if ev_err is .Some(be) {
+                    state.error_banner = .Some(be.json)
+                    runner.wake_now()
+                }
+            }
+        }
+    }
+    0
+}
+
+priv fn run_build(source: str, source_path: str, opts: CliOptions) -> u8 needs { hemoglyph_ffi.HemoSys, std.sys.Fs, std.sys.Stdio } {
+    let cfg = build_session_config_json(opts)
+    let artifact_json = try {
+        hemoglyph_ffi.compile_artifact_json(source, cfg)?
+    } catch {
+        hemoglyph_ffi.BridgeError { json, .. } => {
+            write_stderr("hemoglyph build: compile failed: ${json}")
+            return 1
+        }
+    }
+
+    // Validate the mounted initial tree against hemoglyph/v1 projection rules.
+    let sess = try {
+        hemoglyph_ffi.SessionHandle.create(source, cfg)?
+    } catch {
+        hemoglyph_ffi.BridgeError { json, .. } => {
+            write_stderr("hemoglyph build: mount failed: ${json}")
+            return 1
+        }
+    }
+    defer sess.close()
+
+    let snap = try {
+        sess.current_snapshot()?
+    } catch {
+        hemoglyph_ffi.BridgeError { json, .. } => {
+            write_stderr("hemoglyph build: snapshot failed: ${json}")
+            return 1
+        }
+    }
+    let tree = snap.decode_tree(opts.dark_mode)
+    snap.close()
+
+    let diags = hemoglyph.validate_tree(tree)
+    if !diags.is_empty() {
+        for d in diags {
+            write_stderr("hemoglyph build diagnostic [${d.code}]: ${d.message}")
+        }
+        return 1
+    }
+
+    let out_dir = std.path.join(opts.project_root, opts.out_dir)
+    try { std.sys.Fs.make_dir_all(out_dir)? } catch {
+        std.sys.IoError { .. } => {
+            write_stderr("hemoglyph build: failed to create output directory '${out_dir}'")
+            return 1
+        }
+    }
+
+    let artifact_path = std.path.join(out_dir, "app.artifact.json")
+    let manifest_path = std.path.join(out_dir, "hemoglyph.manifest.json")
+    let manifest_json = "{\n  \"builder\": \"hemoglyph\",\n  \"version\": \"0.1.0\",\n  \"abi_version\": ${hemoglyph_ffi.abi_version()},\n  \"source\": \"${json_escape(source_path)}\",\n  \"glyph\": \"${json_escape(tree.glyph)}\",\n  \"store\": \"${json_escape(tree.store)}\",\n  \"artifact\": \"app.artifact.json\"\n}\n"
+
+    try {
+        std.sys.write_text(artifact_path, artifact_json)?
+        std.sys.write_text(manifest_path, manifest_json)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_stderr("hemoglyph build: failed writing bundle into '${out_dir}'")
+            return 1
+        }
+    }
+
+    if opts.emit_blood {
+        let blood_code = emit_blood_module(tree, "hemoglyph_generated")
+        let blood_path = std.path.join(out_dir, "generated_view.blood")
+        let _ = try { std.sys.write_text(blood_path, blood_code)? } catch { std.sys.IoError { .. } => () }
+    }
+
+    write_stdout("hemoglyph build: wrote verified bundle for glyph '${tree.glyph}' to ${out_dir}\n")
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, hemoglyph_ffi.HemoSys, ui.WindowHost } {
+        let args = std.os.args()
+        let opts = parse_args(args)
+
+        if std.sys.Env.var("GRAPHEME_MOUNT_CONTEXT") is .Some(ctx_json) {
+            apply_mount_context(mut opts, ctx_json)
+        }
+
+        if opts.command == .Help {
+            write_stdout(help_text())
+            return 0
+        }
+        if opts.command == .Version {
+            write_stdout("hemoglyph 0.1.0 (C ABI v${hemoglyph_ffi.abi_version()})\n")
+            return 0
+        }
+
+        let (entry_file, proj_root) = resolve_entry_file(opts)
+        opts.project_root = move proj_root
+
+        let source = try {
+            std.sys.Fs.read_text(entry_file)?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_stderr("hemoglyph: could not read Grapheme source '${entry_file}'")
+                return 1
+            }
+            std.Malformed { .. } => {
+                write_stderr("hemoglyph: source '${entry_file}' is not valid UTF-8")
+                return 1
+            }
+        }
+
+        match opts.command {
+            .Run => {
+                if opts.headless {
+                    return run_headless(source, opts)
+                }
+                return run_native_window(source, entry_file, opts, false)
+            }
+            .Dev => {
+                if opts.headless {
+                    return run_headless(source, opts)
+                }
+                return run_native_window(source, entry_file, opts, true)
+            }
+            .Build => return run_build(source, entry_file, opts)
+            .Help => { write_stdout(help_text()); return 0 }
+            .Version => { write_stdout("hemoglyph 0.1.0\n"); return 0 }
+        }
+    }
+}

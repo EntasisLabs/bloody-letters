@@ -1,0 +1,249 @@
+/// Normalized Hemoglyph UI tree model, diagnostics, and message types.
+///
+/// Designed with zero FFI dependencies so the exact same element model and
+/// projection layer (`project.blood`) can be driven both by the runtime-backed
+/// Grapheme `StoreSession` bridge (`hemoglyph_ffi`) and by future direct
+/// MIR-to-Blood code generation.
+namespace hemoglyph
+
+@derive(Eq, Copy)
+pub enum ElementKind {
+    Column
+    Row
+    Stack
+    Grid
+    Text
+    Button
+    TextField
+    Spacer
+    Unknown
+}
+
+pub fn element_kind_from_name(name: str) -> ElementKind {
+    if name == "Column" { return .Column }
+    if name == "Row" { return .Row }
+    if name == "Stack" { return .Stack }
+    if name == "Grid" { return .Grid }
+    if name == "Text" { return .Text }
+    if name == "Button" { return .Button }
+    if name == "TextField" { return .TextField }
+    if name == "Spacer" { return .Spacer }
+    .Unknown
+}
+
+pub fn element_kind_name(kind: ElementKind) -> str {
+    match kind {
+        .Column => "Column"
+        .Row => "Row"
+        .Stack => "Stack"
+        .Grid => "Grid"
+        .Text => "Text"
+        .Button => "Button"
+        .TextField => "TextField"
+        .Spacer => "Spacer"
+        .Unknown => "Unknown"
+    }
+}
+
+pub enum PropVal {
+    Unit
+    Bool { v: bool }
+    Int { v: i64 }
+    Float { v: f64 }
+    Str { v: str }
+    FloatList { items: Vec<f64> }
+    Style
+    Other
+}
+
+pub struct NamedProp {
+    pub name: str
+    pub val: PropVal
+}
+
+pub struct EventBinding {
+    pub event: str
+    pub action_id: str
+}
+
+@derive(Eq, Copy)
+pub enum SizeSpec {
+    Unset
+    Fill
+    Hug
+    Px { px: f32 }
+}
+
+@derive(Copy)
+pub struct StyleSpec {
+    pub has_width: bool = false
+    pub width: SizeSpec = .Unset
+    pub has_height: bool = false
+    pub height: SizeSpec = .Unset
+    pub has_min_w: bool = false
+    pub min_w: f32 = 0.0
+    pub has_max_w: bool = false
+    pub max_w: f32 = 0.0
+    pub has_min_h: bool = false
+    pub min_h: f32 = 0.0
+    pub has_max_h: bool = false
+    pub max_h: f32 = 0.0
+    pub has_padding: bool = false
+    pub pad_top: f32 = 0.0
+    pub pad_right: f32 = 0.0
+    pub pad_bottom: f32 = 0.0
+    pub pad_left: f32 = 0.0
+    pub has_gap: bool = false
+    pub gap: f32 = 0.0
+    pub has_align: bool = false
+    pub align: u32 = 0
+    pub has_justify: bool = false
+    pub justify: u32 = 0
+    pub has_fill: bool = false
+    pub fill_rgba: u32 = 0
+    pub has_color: bool = false
+    pub color_rgba: u32 = 0
+    pub has_font_size: bool = false
+    pub font_size: f32 = 14.0
+    pub has_font_weight: bool = false
+    pub font_weight: u32 = 400
+    pub has_radius: bool = false
+    pub radius: f32 = 0.0
+    pub has_border: bool = false
+    pub border_width: f32 = 0.0
+    pub border_rgba: u32 = 0
+    pub has_opacity: bool = false
+    pub opacity: f32 = 1.0
+    pub has_visible: bool = false
+    pub visible: bool = true
+    pub has_hover_fill: bool = false
+    pub hover_fill_rgba: u32 = 0
+    pub has_hover_color: bool = false
+    pub hover_color_rgba: u32 = 0
+    pub has_pressed_fill: bool = false
+    pub pressed_fill_rgba: u32 = 0
+}
+
+pub struct HemoNode {
+    pub index: u32
+    pub key: str
+    pub prim_name: str
+    pub kind: ElementKind
+    pub role: str
+    pub props: Vec<NamedProp>
+    pub events: Vec<EventBinding>
+    pub has_style: bool
+    pub style: StyleSpec
+    pub children: Vec<u32>
+}
+
+pub fn HemoNode.prop_str(node: HemoNode, name: str) -> Option<str> {
+    for p in node.props {
+        if p.name == name {
+            match p.val {
+                .Str { v } => return .Some(v.clone())
+                .Int { v } => return .Some("${v}")
+                .Bool { v } => return .Some(if v { "true" } else { "false" })
+                _ => return .None
+            }
+        }
+    }
+    .None
+}
+
+pub fn HemoNode.prop_int(node: HemoNode, name: str) -> Option<i64> {
+    for p in node.props {
+        if p.name == name {
+            match p.val {
+                .Int { v } => return .Some(v)
+                .Float { v } => return .Some(v.to_i64())
+                _ => return .None
+            }
+        }
+    }
+    .None
+}
+
+pub fn HemoNode.prop_bool(node: HemoNode, name: str) -> Option<bool> {
+    for p in node.props {
+        if p.name == name {
+            match p.val {
+                .Bool { v } => return .Some(v)
+                _ => return .None
+            }
+        }
+    }
+    .None
+}
+
+pub fn HemoNode.prop_float_list(node: HemoNode, name: str) -> Vec<f64> {
+    for p in node.props {
+        if p.name == name {
+            match p.val {
+                .FloatList { items } => return items.clone()
+                _ => return []
+            }
+        }
+    }
+    []
+}
+
+pub fn HemoNode.event_action(node: HemoNode, event_name: str) -> Option<str> {
+    for ev in node.events {
+        if ev.event == event_name && !ev.action_id.is_empty() {
+            return .Some(ev.action_id.clone())
+        }
+    }
+    .None
+}
+
+pub struct HemoTree {
+    pub revision: u64
+    pub glyph: str
+    pub store: str
+    pub theme_name: str
+    pub root_index: u32
+    pub nodes: Vec<HemoNode>
+}
+
+pub fn HemoTree.empty() -> HemoTree {
+    HemoTree {
+        revision: 0
+        glyph: ""
+        store: ""
+        theme_name: ""
+        root_index: 0
+        nodes: []
+    }
+}
+
+pub struct HemoDiagnostic {
+    pub code: str
+    pub severity: str
+    pub node_key: str
+    pub element: str
+    pub prop: str
+    pub message: str
+    pub help: str
+}
+
+/// Unified message type emitted by projected Blood UI widgets back to the Hemoglyph host.
+pub enum HemoMsg {
+    Click { action_id: str }
+    TextChange { action_id: str, value: str }
+    TextSubmit { action_id: str, value: str }
+    WorkerWake
+    PollWatch
+    ToggleTheme
+    DismissError
+    Quit
+}
+
+/// Convert packed `0xRRGGBBAA` color to Blood's linear sRGB `ui.Color`.
+pub fn rgba_to_ui_color(rgba: u32) -> ui.Color {
+    let r = ((rgba >> 24) & 255).to_u8()
+    let g = ((rgba >> 16) & 255).to_u8()
+    let b = ((rgba >> 8) & 255).to_u8()
+    let a = (rgba & 255).to_f32() / 255.0
+    ui.Color.srgb(r, g, b, a)
+}

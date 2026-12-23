@@ -1,0 +1,227 @@
+/// CLI argument parsing, `grapheme.toml` discovery, and `GRAPHEME_MOUNT_CONTEXT` integration.
+namespace hemoglyph_app
+
+@derive(Eq, Copy)
+pub enum CommandKind {
+    Run
+    Dev
+    Build
+    Help
+    Version
+}
+
+pub struct CliOptions {
+    pub command: CommandKind = .Run
+    pub target_path: str = ""
+    pub glyph: str = ""
+    pub headless: bool = false
+    pub dark_mode: bool = true
+    pub out_dir: str = "dist"
+    pub emit_blood: bool = false
+    pub actions: Vec<str> = []
+    pub project_root: str = "."
+    pub grants: Vec<str> = []
+}
+
+priv fn is_subcommand(arg: str) -> bool {
+    arg == "run" || arg == "dev" || arg == "build" || arg == "help" || arg == "version"
+}
+
+priv fn parse_subcommand(arg: str) -> CommandKind {
+    if arg == "dev" { return .Dev }
+    if arg == "build" { return .Build }
+    if arg == "help" { return .Help }
+    if arg == "version" { return .Version }
+    .Run
+}
+
+/// Parse CLI args supporting both `hemoglyph <cmd> [dir|file]` and `hemoglyph [dir] <cmd>`.
+pub fn parse_args(args: Vec<str>) -> CliOptions {
+    let opts = CliOptions {}
+    let saw_cmd = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "-h" || a == "--help" {
+            opts.command = .Help
+            return opts
+        }
+        if a == "-V" || a == "--version" {
+            opts.command = .Version
+            return opts
+        }
+        if a == "--headless" {
+            opts.headless = true
+            i += 1
+            continue
+        }
+        if a == "--dark" {
+            opts.dark_mode = true
+            i += 1
+            continue
+        }
+        if a == "--light" {
+            opts.dark_mode = false
+            i += 1
+            continue
+        }
+        if a == "--emit-blood" {
+            opts.emit_blood = true
+            i += 1
+            continue
+        }
+        if a == "--glyph" && i + 1 < args.len() {
+            opts.glyph = args[i + 1].clone()
+            i += 2
+            continue
+        }
+        if a == "--out" && i + 1 < args.len() {
+            opts.out_dir = args[i + 1].clone()
+            i += 2
+            continue
+        }
+        if a == "--action" && i + 1 < args.len() {
+            opts.actions.push(args[i + 1].clone())
+            i += 2
+            continue
+        }
+        if !saw_cmd && is_subcommand(a) {
+            opts.command = parse_subcommand(a)
+            saw_cmd = true
+            i += 1
+            continue
+        }
+        if opts.target_path.is_empty() && !a.starts_with("-") {
+            opts.target_path = a.clone()
+        }
+        i += 1
+    }
+    opts
+}
+
+/// Extract `main = "..."` from a simple `grapheme.toml` file.
+pub fn extract_toml_main(toml_text: str) -> str {
+    let lines = toml_text.lines()
+    for raw in lines {
+        let line = raw.trim()
+        if line.starts_with("main") && line.contains("=") {
+            let parts = line.split("=")
+            if parts.len() >= 2 {
+                let rhs = parts[1].trim()
+                if rhs.starts_with("\"") && rhs.ends_with("\"") && rhs.len() >= 2 {
+                    return rhs[1 .. rhs.len() - 1].clone()
+                }
+            }
+        }
+    }
+    "app.gr"
+}
+
+/// Escape a string for safe inclusion inside a JSON string literal.
+pub fn json_escape(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch == 34 {
+            b.push_str("\\\"")
+        } else if ch == 92 {
+            b.push_str("\\\\")
+        } else if ch == 10 {
+            b.push_str("\\n")
+        } else if ch == 13 {
+            b.push_str("\\r")
+        } else if ch == 9 {
+            b.push_str("\\t")
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    try { b.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+/// Build the JSON configuration payload passed to `hemoglyph_ffi.SessionHandle.create`.
+pub fn build_session_config_json(opts: CliOptions) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{")
+    b.push_str("\"project_root\":\"")
+    b.push_str(json_escape(opts.project_root))
+    b.push_str("\"")
+    if !opts.glyph.is_empty() {
+        b.push_str(",\"glyph\":\"")
+        b.push_str(json_escape(opts.glyph))
+        b.push_str("\"")
+    }
+    if !opts.grants.is_empty() {
+        b.push_str(",\"grants\":[")
+        for idx in 0..opts.grants.len() {
+            if idx > 0 { b.push_str(",") }
+            b.push_str("\"")
+            b.push_str(json_escape(opts.grants[idx]))
+            b.push_str("\"")
+        }
+        b.push_str("]")
+    }
+    b.push_str("}")
+    try { b.to_str()? } catch { std.Malformed { .. } => "{}" }
+}
+
+/// Build typed TextField change payload JSON `{"value":"..."}`.
+pub fn text_change_payload_json(value: str) -> str {
+    let escaped = json_escape(value)
+    "{\"value\":\"${escaped}\"}"
+}
+
+/// Parse `GRAPHEME_MOUNT_CONTEXT` JSON (set by `grapheme <cap>`) to extract
+/// `project_root` and `grants` so Grapheme's `PolicyGuard` receives the exact
+/// allow-list declared in `grapheme.toml`.
+pub fn apply_mount_context(mut opts: CliOptions, ctx_json: str) {
+    if ctx_json.trim().is_empty() { return }
+    let root = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(ctx_json))
+        cur.field("project_root")?.as_str()?
+    } catch {
+        std.json.Bad { .. } => ""
+    }
+    if !root.is_empty() {
+        opts.project_root = move root
+    }
+    // Extract grants array entries if present (e.g. `"grants":["exec.native","fs.read:./"]`).
+    let grants_key = "\"grants\":["
+    let found_idx: i64 = try { ctx_json.find(grants_key)?.to_i64() } catch { NotFound { .. } => -1 }
+    if found_idx >= 0 {
+        let start = found_idx.to_u64() + grants_key.len()
+        let end_idx: i64 = try { ctx_json.find_from("]", start)?.to_i64() } catch { NotFound { .. } => -1 }
+        if end_idx > start.to_i64() {
+            let inner = ctx_json[start .. end_idx.to_u64()].clone()
+            let parts = inner.split(",")
+            for raw in parts {
+                let item = raw.trim()
+                if item.starts_with("\"") && item.ends_with("\"") && item.len() >= 2 {
+                    opts.grants.push(item[1 .. item.len() - 1].clone())
+                }
+            }
+        }
+    }
+}
+
+pub fn help_text() -> str {
+    """
+Hemoglyph — Native Blood UI for Grapheme (v0.1.0, C ABI v1)
+
+Usage:
+  grapheme hemoglyph init <dir> [--template starter|form]
+  grapheme hemoglyph <dir> run [--glyph NAME] [--headless] [--dark|--light]
+  grapheme hemoglyph <dir> dev [--glyph NAME] [--dark|--light]
+  grapheme hemoglyph <dir> build [--out DIR] [--emit-blood]
+
+  # Inside a Grapheme project directory (with grapheme.toml):
+  grapheme hemoglyph run [--glyph NAME] [--headless]
+  grapheme hemoglyph dev [--glyph NAME]
+  grapheme hemoglyph build [--out DIR] [--emit-blood]
+
+  # Direct binary invocation:
+  hemoglyph run <file.gr|dir> [--headless] [--action ID]
+  hemoglyph dev <file.gr|dir>
+  hemoglyph build <file.gr|dir> [--out dist] [--emit-blood]
+"""
+}

@@ -1,0 +1,6 @@
+[project]
+name = "{{project_name}}"
+main = "app.gr"
+
+[capabilities.hemoglyph]
+allow = ["exec.native", "fs.read:./", "fs.write:./dist"]

@@ -1,0 +1,113 @@
+{
+  "$catalog": "hemoglyph/v1",
+  "elements": [
+    {
+      "name": "Column",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "gap", "type": "Int" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Row",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "gap", "type": "Int" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Stack",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "label", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Grid",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "columns", "type": { "list": "Float" } },
+        { "name": "gap", "type": "Int" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Text",
+      "role": "text",
+      "content": true,
+      "children": false,
+      "props": [
+        { "name": "content", "type": "Text" },
+        { "name": "role", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Button",
+      "role": "button",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "label", "type": "String" },
+        { "name": "variant", "type": "String" },
+        { "name": "enabled", "type": "Bool" }
+      ],
+      "events": [
+        {
+          "name": "click",
+          "payload": []
+        }
+      ]
+    },
+    {
+      "name": "TextField",
+      "role": "textbox",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "value", "type": "Text" },
+        { "name": "placeholder", "type": "String" },
+        { "name": "label", "type": "String" },
+        { "name": "enabled", "type": "Bool" }
+      ],
+      "events": [
+        {
+          "name": "change",
+          "payload": [
+            { "name": "value", "type": "String" }
+          ]
+        },
+        {
+          "name": "submit",
+          "payload": [
+            { "name": "value", "type": "String" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Spacer",
+      "role": "presentation",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "size", "type": "Int" }
+      ],
+      "events": []
+    }
+  ]
+}

@@ -1,0 +1,343 @@
+/// Blood-native element projection layer for Hemoglyph.
+///
+/// Projects a normalized `HemoTree` onto Blood's retained GPU UI toolkit (`pkg/ui`)
+/// while preserving stable node identity (`node.key`), keyed child ordering,
+/// theme-aware styling, interactive controls, and dev-mode diagnostic overlays.
+namespace hemoglyph
+
+priv fn map_size(spec: SizeSpec, fallback: ui.Sizing) -> ui.Sizing {
+    match spec {
+        .Unset => fallback
+        .Fill => ui.Sizing.Fill
+        .Hug => ui.Sizing.Hug
+        .Px { px } => ui.Sizing.Fixed { pt: px }
+    }
+}
+
+priv fn map_align(code: u32) -> ui.Align {
+    if code == 1 { return ui.Align.Center }
+    if code == 2 { return ui.Align.End }
+    ui.Align.Start
+}
+
+priv fn map_justify(code: u32) -> ui.Justify {
+    if code == 1 { return ui.Justify.Center }
+    if code == 2 { return ui.Justify.End }
+    if code == 3 { return ui.Justify.SpaceBetween }
+    ui.Justify.Start
+}
+
+priv fn map_face(weight: u32) -> u8 {
+    if weight >= 700 { return ui.FACE_BOLD }
+    if weight >= 600 { return ui.FACE_SEMIBOLD }
+    if weight >= 500 { return ui.FACE_MEDIUM }
+    ui.FACE_REGULAR
+}
+
+priv fn theme_palette(dark_mode: bool) -> ui.Theme {
+    if dark_mode { ui.Theme.dark() } else { ui.Theme.light() }
+}
+
+priv fn build_ui_style(base: ui.Style, spec: StyleSpec, has_spec: bool) -> ui.Style {
+    if !has_spec { return base }
+    let s = base
+    if spec.has_padding {
+        s.pad = ui.Insets {
+            left: spec.pad_left
+            top: spec.pad_top
+            right: spec.pad_right
+            bottom: spec.pad_bottom
+        }
+    }
+    if spec.has_fill {
+        s.bg = .Some(rgba_to_ui_color(spec.fill_rgba))
+    }
+    if spec.has_hover_fill {
+        s.hover_bg = .Some(rgba_to_ui_color(spec.hover_fill_rgba))
+    }
+    if spec.has_pressed_fill {
+        s.pressed_bg = .Some(rgba_to_ui_color(spec.pressed_fill_rgba))
+    }
+    if spec.has_color {
+        s.color = .Some(rgba_to_ui_color(spec.color_rgba))
+    }
+    if spec.has_radius {
+        s.radius = spec.radius
+    }
+    if spec.has_border {
+        s.border_w = spec.border_width
+        if spec.border_rgba != 0 {
+            s.border = .Some(rgba_to_ui_color(spec.border_rgba))
+        }
+    }
+    if spec.has_opacity {
+        s.opacity = spec.opacity
+    }
+    if spec.has_font_size || spec.has_font_weight {
+        let sz = if spec.has_font_size { spec.font_size } else { s.font.size_pt }
+        let fc = if spec.has_font_weight { map_face(spec.font_weight) } else { s.font.face }
+        s.font = ui.Font.sized(sz, fc)
+    }
+    s
+}
+
+priv fn build_box(node: HemoNode, default_gap: f32, default_w: ui.Sizing, default_h: ui.Sizing, style_id: ui.StyleId) -> ui.Box {
+    let gap = default_gap
+    if node.prop_int("gap") is .Some(g) {
+        gap = g.to_f32()
+    }
+    if node.has_style && node.style.has_gap {
+        gap = node.style.gap
+    }
+    let w = if node.has_style && node.style.has_width { map_size(node.style.width, default_w) } else { default_w }
+    let h = if node.has_style && node.style.has_height { map_size(node.style.height, default_h) } else { default_h }
+    let align = if node.has_style && node.style.has_align { map_align(node.style.align) } else { ui.Align.Start }
+    let justify = if node.has_style && node.style.has_justify { map_justify(node.style.justify) } else { ui.Justify.Start }
+    let min_w = if node.has_style && node.style.has_min_w { node.style.min_w } else { 0.0 }
+    let max_w = if node.has_style && node.style.has_max_w { node.style.max_w } else { 0.0 }
+    let min_h = if node.has_style && node.style.has_min_h { node.style.min_h } else { 0.0 }
+    let max_h = if node.has_style && node.style.has_max_h { node.style.max_h } else { 0.0 }
+    ui.Box {
+        w
+        h
+        gap
+        align
+        justify
+        min_w
+        max_w
+        min_h
+        max_h
+        style: style_id
+    }
+}
+
+priv fn text_role_style(role: str, t: ui.Theme) -> ui.Style {
+    if role == "title" {
+        return ui.Style { color: .Some(t.text), font: ui.Font.sized(22.0, ui.FACE_BOLD) }
+    }
+    if role == "heading" {
+        return ui.Style { color: .Some(t.text), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }
+    }
+    if role == "label" {
+        return ui.Style { color: .Some(t.text), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) }
+    }
+    if role == "emphasis" {
+        return ui.Style { color: .Some(t.text), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }
+    }
+    if role == "secondary" {
+        return ui.Style { color: .Some(t.muted), font: ui.Font.sized(14.0, ui.FACE_REGULAR) }
+    }
+    if role == "caption" {
+        return ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }
+    }
+    if role == "overline" {
+        return ui.Style { color: .Some(t.muted), font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD) }
+    }
+    if role == "code" {
+        return ui.Style { color: .Some(t.text), font: ui.Font.sized(13.0, ui.FACE_MONO) }
+    }
+    ui.Style { color: .Some(t.text), font: ui.Font.sized(14.0, ui.FACE_REGULAR) }
+}
+
+priv fn button_variant_style(variant: str, enabled: bool, dark_mode: bool, t: ui.Theme) -> ui.Style {
+    let base = if variant == "primary" {
+        ui.Style {
+            pad: ui.Insets.xy(14.0, 8.0)
+            radius: 8.0
+            bg: .Some(t.accent)
+            hover_bg: .Some(ui.Color.srgb(220, 38, 38, 1.0))
+            pressed_bg: .Some(ui.Color.srgb(153, 27, 27, 1.0))
+            color: .Some(ui.Color.srgb(255, 255, 255, 1.0))
+            font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+        }
+    } else if variant == "destructive" {
+        ui.Style {
+            pad: ui.Insets.xy(14.0, 8.0)
+            radius: 8.0
+            bg: .Some(ui.Color.srgb(220, 38, 38, 1.0))
+            hover_bg: .Some(ui.Color.srgb(185, 28, 28, 1.0))
+            pressed_bg: .Some(ui.Color.srgb(127, 29, 29, 1.0))
+            color: .Some(ui.Color.srgb(255, 255, 255, 1.0))
+            font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+        }
+    } else if variant == "quiet" {
+        ui.Style {
+            pad: ui.Insets.xy(12.0, 8.0)
+            radius: 8.0
+            bg: .None
+            hover_bg: .Some(t.surface)
+            pressed_bg: .Some(t.border)
+            color: .Some(t.muted)
+            font: ui.Font.sized(14.0, ui.FACE_MEDIUM)
+        }
+    } else {
+        let hover = if dark_mode { ui.Color.srgb(46, 52, 64, 1.0) } else { ui.Color.srgb(228, 228, 231, 1.0) }
+        ui.Style {
+            pad: ui.Insets.xy(14.0, 8.0)
+            radius: 8.0
+            bg: .Some(t.surface)
+            hover_bg: .Some(hover)
+            pressed_bg: .Some(t.border)
+            border_w: 1.0
+            border: .Some(t.border)
+            color: .Some(t.text)
+            font: ui.Font.sized(14.0, ui.FACE_MEDIUM)
+        }
+    }
+    if !enabled {
+        return ui.Style { opacity: 0.45, hover_bg: .None, pressed_bg: .None, ..base }
+    }
+    base
+}
+
+priv fn project_children(tree: HemoTree, children: Vec<u32>, dark_mode: bool, mut v: ui.View<HemoMsg>) {
+    for idx in children {
+        project_node(tree, idx, dark_mode, mut v)
+    }
+}
+
+/// Recursively project a single `HemoNode` (by arena index) onto Blood's `ui.View<HemoMsg>`.
+pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.View<HemoMsg>) {
+    let idx = node_idx.to_u64()
+    if idx >= tree.nodes.len() { return }
+    let node = tree.nodes[idx]
+
+    if node.has_style && node.style.has_visible && !node.style.visible {
+        return
+    }
+
+    let t = theme_palette(dark_mode)
+    let key = node.key.clone()
+
+    match node.kind {
+        .Column => {
+            let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
+            let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
+            v.col(key, b) { mut v =>
+                project_children(tree, node.children, dark_mode, mut v)
+            }
+        }
+        .Row => {
+            let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
+            let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
+            v.row(key, b) { mut v =>
+                project_children(tree, node.children, dark_mode, mut v)
+            }
+        }
+        .Stack => {
+            let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
+            let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
+            v.stack(key, b) { mut v =>
+                project_children(tree, node.children, dark_mode, mut v)
+            }
+        }
+        .Grid => {
+            let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
+            let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
+            let cols = node.prop_float_list("columns")
+            let tracks: Vec<ui.GridTrack> = []
+            if cols.is_empty() {
+                tracks.push(ui.GridTrack.fr(1.0))
+            } else {
+                for fr in cols {
+                    let n = if fr <= 0.0 { 1.0 } else { fr.to_f32() }
+                    tracks.push(ui.GridTrack.fr(n))
+                }
+            }
+            v.grid(key, b, tracks) { mut v =>
+                project_children(tree, node.children, dark_mode, mut v)
+            }
+        }
+        .Text => {
+            let content = node.prop_str("content") ?? ""
+            let role = node.prop_str("role") ?? "reading"
+            let base = text_role_style(role, t)
+            let st = v.style(build_ui_style(base, node.style, node.has_style))
+            v.text(key, content, st)
+        }
+        .Button => {
+            let label = node.prop_str("label") ?? "Button"
+            let variant = node.prop_str("variant") ?? "secondary"
+            let enabled = node.prop_bool("enabled") ?? true
+            let base = button_variant_style(variant, enabled, dark_mode, t)
+            let st = v.style(build_ui_style(base, node.style, node.has_style))
+            let action = node.event_action("click") ?? ""
+            if enabled && !action.is_empty() {
+                v.button_styled(key, label, st, HemoMsg.Click { action_id: action })
+            } else {
+                // Disabled or unbound button still renders with stable identity, without dispatching an action.
+                v.text(key, label, st)
+            }
+        }
+        .TextField => {
+            let val = node.prop_str("value") ?? ""
+            let label = node.prop_str("label") ?? (node.prop_str("placeholder") ?? "Input")
+            let enabled = node.prop_bool("enabled") ?? true
+            let base = ui.Style {
+                pad: ui.Insets.xy(10.0, 6.0)
+                radius: 6.0
+                bg: .Some(t.surface)
+                border_w: 1.0
+                border: .Some(t.border)
+                color: .Some(t.text)
+                font: ui.Font.sized(14.0, ui.FACE_REGULAR)
+            }
+            let st_val = if enabled { base } else { ui.Style { opacity: 0.5, ..base } }
+            let st = v.style(build_ui_style(st_val, node.style, node.has_style))
+            let spec = ui.FieldSpec {
+                w: if node.has_style && node.style.has_width { map_size(node.style.width, ui.Sizing.Fill) } else { ui.Sizing.Fill }
+                h: if node.has_style && node.style.has_height { map_size(node.style.height, ui.Sizing.Fixed { pt: 34.0 }) } else { ui.Sizing.Fixed { pt: 34.0 } }
+                style: st
+            }
+            let action_id = node.event_action("change") ?? ""
+            v.field(key, label, val, spec) { move next =>
+                HemoMsg.TextChange { action_id: action_id.clone(), value: move next }
+            }
+        }
+        .Spacer => {
+            let sz = node.prop_int("size") ?? 8
+            let pt = sz.to_f32()
+            v.spacer(key, ui.Sizing.Fixed { pt }, ui.Sizing.Fixed { pt })
+        }
+        .Unknown => {
+            let err_style = v.style(ui.Style {
+                pad: ui.Insets.all(8.0)
+                radius: 6.0
+                bg: .Some(ui.Color.srgb(127, 29, 29, 1.0))
+                color: .Some(ui.Color.srgb(254, 226, 226, 1.0))
+                font: ui.Font.sized(12.0, ui.FACE_MONO)
+            })
+            v.text(key, "[hemoglyph: unsupported element '${node.prim_name}']", err_style)
+        }
+    }
+}
+
+/// Project a complete `HemoTree` with theme canvas and optional dev-mode diagnostic overlay.
+pub fn project_tree(tree: HemoTree, dark_mode: bool, error_banner: Option<str>, mut v: ui.View<HemoMsg>) {
+    let t = theme_palette(dark_mode)
+    let root_bg = v.style(ui.Style {
+        bg: .Some(t.bg)
+        pad: ui.Insets.all(16.0)
+    })
+    v.col("__hemoglyph_root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 12.0, style: root_bg }) { mut v =>
+        if error_banner is .Some(msg) {
+            let banner_style = v.style(ui.Style {
+                pad: ui.Insets.all(12.0)
+                radius: 8.0
+                bg: .Some(ui.Color.srgb(127, 29, 29, 1.0))
+                border_w: 1.0
+                border: .Some(ui.Color.srgb(239, 68, 68, 1.0))
+                color: .Some(ui.Color.srgb(254, 226, 226, 1.0))
+                font: ui.Font.sized(13.0, ui.FACE_MONO)
+            })
+            v.row("__hemoglyph_error_overlay", ui.Box { w: ui.Sizing.Fill, gap: 8.0, align: ui.Align.Center, style: banner_style }) { mut v =>
+                v.text("__hemoglyph_error_text", msg, ui.StyleId.none())
+                v.space()
+                v.button("__hemoglyph_error_dismiss", "Dismiss", HemoMsg.DismissError)
+            }
+        }
+        if !tree.nodes.is_empty() {
+            project_node(tree, tree.root_index, dark_mode, mut v)
+        }
+    }
+}

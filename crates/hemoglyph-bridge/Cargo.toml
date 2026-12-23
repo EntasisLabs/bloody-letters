@@ -1,0 +1,21 @@
+[package]
+name = "hemoglyph-bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Versioned C ABI bridge exposing Grapheme StoreSession and EvalTree to Hemoglyph (Blood)"
+
+[lib]
+name = "hemoglyph_bridge"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+grapheme-sdk.workspace = true
+grapheme-runtime.workspace = true
+grapheme-artifact.workspace = true
+grapheme-compiler.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true

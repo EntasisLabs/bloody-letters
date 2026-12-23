@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  BLOOD_VERSION: "0.0.20"
+  GRAPHEME_VERSION: "0.15.0"
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            blood_host: macos-arm64
+            grapheme_bin: grapheme-macos-arm64
+          - os: ubuntu-24.04
+            blood_host: linux-x86_64
+            grapheme_bin: grapheme-linux-x64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Blood v${{ env.BLOOD_VERSION }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          archive="blood-${BLOOD_VERSION}-${{ matrix.blood_host }}.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}"
+          curl -fsSL "$base/$archive" -o "$tmp/$archive"
+          curl -fsSL "$base/SHA256SUMS.txt" -o "$tmp/SHA256SUMS.txt"
+          (cd "$tmp" && grep "  $archive\$" SHA256SUMS.txt | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -))
+          mkdir -p "$HOME/.local/blood"
+          tar -xzf "$tmp/$archive" -C "$HOME/.local/blood"
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+          "$HOME/.local/blood/blood" --version
+
+      - name: Install Grapheme CLI v${{ env.GRAPHEME_VERSION }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          bin="${{ matrix.grapheme_bin }}"
+          base="https://github.com/EntasisLabs/grapheme/releases/download/v${GRAPHEME_VERSION}"
+          curl -fsSL "$base/$bin" -o "$tmp/$bin"
+          curl -fsSL "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
+          (cd "$tmp" && grep "  $bin\$" SHA256SUMS | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -))
+          mkdir -p "$HOME/.local/bin"
+          mv "$tmp/$bin" "$HOME/.local/bin/grapheme"
+          chmod +x "$HOME/.local/bin/grapheme"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/grapheme" --version
+
+      - name: Build Hemoglyph (Rust C ABI bridge + Blood native binary)
+        run: ./scripts/build.sh
+
+      - name: Run Blood tests, Rust conformance & grapheme-ui parity, and clean-env install verification
+        run: ./scripts/test.sh
+
+      - name: Run release benchmarks
+        run: ./scripts/bench.sh

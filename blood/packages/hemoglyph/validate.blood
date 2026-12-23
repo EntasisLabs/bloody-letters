@@ -1,0 +1,157 @@
+/// Structured element and property validation for Hemoglyph projection.
+///
+/// Rejects unsupported elements, unknown properties, and mismatched property
+/// types with machine-readable diagnostic codes (`HEMO_E_*`) so runtime-backed
+/// trees and future MIR-to-Blood generated trees share identical guarantees.
+namespace hemoglyph
+
+priv fn is_supported_prop(kind: ElementKind, prop_name: str) -> bool {
+    if prop_name == "style" { return true }
+    match kind {
+        .Column => prop_name == "gap" || prop_name == "label"
+        .Row => prop_name == "gap" || prop_name == "label"
+        .Stack => prop_name == "label"
+        .Grid => prop_name == "columns" || prop_name == "gap" || prop_name == "label"
+        .Text => prop_name == "content" || prop_name == "role"
+        .Button => prop_name == "label" || prop_name == "variant" || prop_name == "enabled"
+        .TextField => prop_name == "value" || prop_name == "placeholder" || prop_name == "label" || prop_name == "enabled"
+        .Spacer => prop_name == "size"
+        .Unknown => false
+    }
+}
+
+priv fn prop_type_matches(kind: ElementKind, prop_name: str, val: PropVal) -> bool {
+    if prop_name == "style" {
+        return match val { .Style => true, _ => false }
+    }
+    match kind {
+        .Column | .Row => {
+            if prop_name == "gap" {
+                return match val { .Int { .. } | .Float { .. } => true, _ => false }
+            }
+            if prop_name == "label" {
+                return match val { .Str { .. } => true, _ => false }
+            }
+            false
+        }
+        .Stack => {
+            if prop_name == "label" {
+                return match val { .Str { .. } => true, _ => false }
+            }
+            false
+        }
+        .Grid => {
+            if prop_name == "columns" {
+                return match val { .FloatList { .. } => true, _ => false }
+            }
+            if prop_name == "gap" {
+                return match val { .Int { .. } | .Float { .. } => true, _ => false }
+            }
+            if prop_name == "label" {
+                return match val { .Str { .. } => true, _ => false }
+            }
+            false
+        }
+        .Text => {
+            if prop_name == "content" {
+                return match val { .Str { .. } | .Int { .. } | .Float { .. } | .Bool { .. } | .Unit => true, _ => false }
+            }
+            if prop_name == "role" {
+                return match val { .Str { .. } => true, _ => false }
+            }
+            false
+        }
+        .Button => {
+            if prop_name == "label" || prop_name == "variant" {
+                return match val { .Str { .. } => true, _ => false }
+            }
+            if prop_name == "enabled" {
+                return match val { .Bool { .. } => true, _ => false }
+            }
+            false
+        }
+        .TextField => {
+            if prop_name == "value" {
+                return match val { .Str { .. } | .Int { .. } | .Float { .. } | .Bool { .. } | .Unit => true, _ => false }
+            }
+            if prop_name == "placeholder" || prop_name == "label" {
+                return match val { .Str { .. } => true, _ => false }
+            }
+            if prop_name == "enabled" {
+                return match val { .Bool { .. } => true, _ => false }
+            }
+            false
+        }
+        .Spacer => {
+            if prop_name == "size" {
+                return match val { .Int { .. } | .Float { .. } => true, _ => false }
+            }
+            false
+        }
+        .Unknown => false
+    }
+}
+
+priv fn is_supported_event(kind: ElementKind, event_name: str) -> bool {
+    match kind {
+        .Button => event_name == "click"
+        .TextField => event_name == "change" || event_name == "submit"
+        _ => false
+    }
+}
+
+/// Validate every node in `tree` against the `hemoglyph/v1` projection contract.
+pub fn validate_tree(tree: HemoTree) -> Vec<HemoDiagnostic> {
+    let diags: Vec<HemoDiagnostic> = []
+    for node in tree.nodes {
+        if node.kind == .Unknown {
+            diags.push(HemoDiagnostic {
+                code: "HEMO_E_UNSUPPORTED_ELEMENT"
+                severity: "error"
+                node_key: node.key.clone()
+                element: node.prim_name.clone()
+                prop: ""
+                message: "unsupported Hemoglyph element '${node.prim_name}' at '${node.key}'"
+                help: "Supported hemoglyph/v1 elements: Column, Row, Stack, Grid, Text, Button, TextField, Spacer."
+            })
+            continue
+        }
+        for p in node.props {
+            if !is_supported_prop(node.kind, p.name) {
+                diags.push(HemoDiagnostic {
+                    code: "HEMO_E_UNSUPPORTED_PROP"
+                    severity: "error"
+                    node_key: node.key.clone()
+                    element: node.prim_name.clone()
+                    prop: p.name.clone()
+                    message: "unsupported property '${p.name}' on ${node.prim_name} at '${node.key}'"
+                    help: "Remove '${p.name}' or check catalog/v1.json for valid ${node.prim_name} properties."
+                })
+            } else if !prop_type_matches(node.kind, p.name, p.val) {
+                diags.push(HemoDiagnostic {
+                    code: "HEMO_E_INVALID_PROP_TYPE"
+                    severity: "error"
+                    node_key: node.key.clone()
+                    element: node.prim_name.clone()
+                    prop: p.name.clone()
+                    message: "invalid value type for property '${p.name}' on ${node.prim_name} at '${node.key}'"
+                    help: "Ensure '${p.name}' matches the type declared in catalog/v1.json."
+                })
+            }
+        }
+        for ev in node.events {
+            if !is_supported_event(node.kind, ev.event) {
+                diags.push(HemoDiagnostic {
+                    code: "HEMO_E_UNSUPPORTED_EVENT"
+                    severity: "error"
+                    node_key: node.key.clone()
+                    element: node.prim_name.clone()
+                    prop: ev.event.clone()
+                    message: "unsupported event '${ev.event}' on ${node.prim_name} at '${node.key}'"
+                    help: "Button supports 'click'; TextField supports 'change' and 'submit'."
+                })
+            }
+        }
+    }
+    diags
+}

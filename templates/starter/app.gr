@@ -1,0 +1,73 @@
+// {{project_name}} — Native Blood UI powered by Hemoglyph
+
+theme HemoTheme {
+  surface: "#14161a"
+  panel: "#1c2026"
+  ink: "#f2f4f8"
+  muted: "#98a2b3"
+  accent: "#d9383a"
+  border: "#2d333d"
+  dark {
+    surface: "#14161a"
+    panel: "#1c2026"
+    ink: "#f2f4f8"
+    muted: "#98a2b3"
+    accent: "#ef4444"
+    border: "#2d333d"
+  }
+}
+
+state Counter {
+  count: Int = 0
+  derive double: Int = $count * 2
+}
+
+mutation Increment on Counter {
+  apply { count: $count + 1 }
+}
+
+mutation Add($by: Int) on Counter {
+  apply { count: $count + $by }
+}
+
+mutation Reset on Counter {
+  apply { count: 0 }
+}
+
+view CounterView on Counter {
+  Column(gap: 12) {
+    style {
+      padding: 24
+      fill: HemoTheme.surface
+    }
+    heading: Text(content: "{{project_name}}", role: "title") {
+      style {
+        size: 22
+        weight: bold
+        color: HemoTheme.ink
+      }
+    }
+    value: Text("Count: {$count} (doubled: {$double})") {
+      style {
+        size: 16
+        color: HemoTheme.muted
+      }
+    }
+    actions: Row(gap: 8) {
+      increment: Button(label: "Increment", variant: "primary") {
+        on click: Increment
+      }
+      add_five: Button(label: "Add 5", variant: "secondary") {
+        on click: Add(by: 5)
+      }
+      reset: Button(label: "Reset", variant: "quiet") {
+        on click: Reset
+      }
+    }
+  }
+}
+
+glyph App on Counter theme HemoTheme {
+  expose Increment, Add, Reset
+  CounterView
+}
