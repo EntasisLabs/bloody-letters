@@ -439,7 +439,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hemoglyph-bridge"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "grapheme-artifact 0.15.0",
  "grapheme-compiler 0.15.0",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "hemoglyph-conformance"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "grapheme-runtime 0.15.0",
  "grapheme-sdk 0.15.0",
