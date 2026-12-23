@@ -171,6 +171,12 @@ priv fn decode_style(raw: HemoStyleInfo) -> hemoglyph.StyleSpec {
         hover_color_rgba: raw.hover_color_rgba
         has_pressed_fill: (f & HEMO_STYLE_HAS_PRESSED_FILL) != 0
         pressed_fill_rgba: raw.pressed_fill_rgba
+        is_mono: (f & HEMO_STYLE_IS_MONO) != 0
+        margin_x_auto: (f & HEMO_STYLE_MARGIN_X_AUTO) != 0
+        transform_upper: (f & HEMO_STYLE_TRANSFORM_UPPER) != 0
+        has_hover_border: (f & HEMO_STYLE_HAS_HOVER_BORDER) != 0
+        hover_border_rgba: raw.hover_border_rgba
+        dir_column: (f & HEMO_STYLE_DIR_COLUMN) != 0
     }
 }
 

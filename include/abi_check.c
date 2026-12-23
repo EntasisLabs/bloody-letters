@@ -6,7 +6,7 @@ _Static_assert(sizeof(HemoHandleStats) == 24u, "HemoHandleStats layout mismatch"
 _Static_assert(sizeof(HemoSnapshotMeta) == 32u, "HemoSnapshotMeta layout mismatch");
 _Static_assert(sizeof(HemoNodeInfo) == 24u, "HemoNodeInfo layout mismatch");
 _Static_assert(sizeof(HemoPropInfo) == 32u, "HemoPropInfo layout mismatch");
-_Static_assert(sizeof(HemoStyleInfo) == 112u, "HemoStyleInfo layout mismatch");
+_Static_assert(sizeof(HemoStyleInfo) == 120u, "HemoStyleInfo layout mismatch");
 _Static_assert(sizeof(HemoCommitInfo) == 24u, "HemoCommitInfo layout mismatch");
 _Static_assert(sizeof(HemoEventInfo) == 32u, "HemoEventInfo layout mismatch");
 

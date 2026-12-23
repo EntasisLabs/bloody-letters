@@ -205,3 +205,52 @@ test "starter template runs through Runner.open_headless and pump_session_turn w
         assert stats.live_commits == 0
     }
 }
+
+test "site router resolves /, /playground, and /docs/quickstart and renders stamped Markdown" {
+    provide { std.sys.Host, hemoglyph_ffi.HemoSys } {
+        let site_dir = "../templates/site"
+        let docs_dir = find_docs_dir(site_dir)
+        assert !docs_dir.is_empty()
+
+        let .Some(home) = resolve_site_route(site_dir, docs_dir, "/") else { assert false; return }
+        assert home.file_path.ends_with("landing.gr")
+
+        let .Some(pg) = resolve_site_route(site_dir, docs_dir, "/playground?example=csv") else { assert false; return }
+        assert pg.file_path.ends_with("playground.gr")
+        assert pg.location == "/playground?example=csv"
+
+        let .Some(qs) = resolve_site_route(site_dir, docs_dir, "/docs/quickstart") else { assert false; return }
+        assert qs.file_path.ends_with("docs.gr")
+        assert qs.source.contains("Quickstart")
+
+        let sess = try {
+            hemoglyph_ffi.SessionHandle.create(qs.source, "")?
+        } catch {
+            hemoglyph_ffi.BridgeError { .. } => { assert false; return }
+        }
+        defer sess.close()
+
+        let snap = try {
+            sess.current_snapshot()?
+        } catch {
+            hemoglyph_ffi.BridgeError { .. } => { assert false; return }
+        }
+        let tree = snap.decode_tree(false)
+        snap.close()
+
+        assert tree.glyph == "DocsApp"
+        assert hemoglyph.validate_tree(tree).is_empty()
+        let w = ui.Scene.open<hemoglyph.HemoMsg>(1024, 1200.0, 820.0)
+        let sh = ui.FakeShell {}
+        w.step_with(tree, mut sh, ui.OutlineText {}, { t, mut v => hemoglyph.project_tree(t, false, .None, mut v) })
+        assert sh.presented >= 1
+        assert sh.runs > 20
+    }
+
+    provide { hemoglyph_ffi.HemoSys } {
+        let stats = hemoglyph_ffi.handle_stats()
+        assert stats.live_sessions == 0
+        assert stats.live_snapshots == 0
+        assert stats.live_commits == 0
+    }
+}

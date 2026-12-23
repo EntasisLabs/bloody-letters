@@ -10,8 +10,8 @@ use hemoglyph_bridge::ffi::{
     hemo_last_error_code, hemo_last_error_json, hemo_session_create, hemo_session_current_snapshot,
     hemo_session_destroy, hemo_session_dispatch_action_async, hemo_session_drain_wake,
     hemo_session_invoke_action_sync, hemo_session_poll_event, hemo_session_reload_sync,
-    hemo_session_store_json, hemo_session_wake_fd, hemo_snapshot_destroy, hemo_snapshot_meta,
-    hemo_snapshot_node_child, hemo_snapshot_node_info, hemo_snapshot_node_key,
+    hemo_session_store_json, hemo_session_wake_fd, hemo_snapshot_action_id, hemo_snapshot_destroy,
+    hemo_snapshot_meta, hemo_snapshot_node_child, hemo_snapshot_node_info, hemo_snapshot_node_key,
     hemo_snapshot_node_prim, hemo_snapshot_node_style,
 };
 use hemoglyph_bridge::style::{HEMO_STYLE_HAS_COLOR, HEMO_STYLE_HAS_FILL, HemoStyleInfo};
@@ -673,3 +673,121 @@ fn ffi_ownership_and_error_boundaries_zero_leaks_under_stress() {
 
     assert_zero_leaked_handles();
 }
+
+#[test]
+fn grapheme_site_pages_expand_and_run_browser_capabilities() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/site");
+
+    // 1. Landing page: expands LinkList/PageSection, runs Init -> live browser.run_grapheme
+    let landing_src = std::fs::read_to_string(root.join("landing.gr")).expect("read landing.gr");
+    let sess = unsafe {
+        hemo_session_create(
+            HEMO_ABI_VERSION,
+            landing_src.as_ptr(),
+            landing_src.len(),
+            std::ptr::null(),
+            0,
+        )
+    };
+    assert!(!sess.is_null(), "landing.gr failed: {:?}", last_error_json());
+    let snap = unsafe { hemo_session_current_snapshot(sess) };
+    let mut meta = HemoSnapshotMeta::default();
+    unsafe { hemo_snapshot_meta(snap, &mut meta) };
+    assert!(meta.node_count > 100, "expected expanded landing tree, got {}", meta.node_count);
+    let site_json = read_ffi_string(|p, c, l| unsafe {
+        hemo_session_store_json(sess, b"Site".as_ptr(), 4, p, c, l)
+    });
+    let site_val: serde_json::Value = serde_json::from_str(&site_json).expect("parse Site json");
+    assert!(
+        site_val["hero_runs"].as_i64().unwrap_or(0) >= 1,
+        "expected Init to execute browser.run_grapheme for hero, got site={site_val}"
+    );
+    assert_eq!(site_val["hero"]["ok"], true);
+    assert_eq!(site_val["refusal"]["ok"], false);
+    assert_eq!(site_val["refusal"]["phase"], "refused");
+    unsafe {
+        hemo_snapshot_destroy(snap);
+        hemo_session_destroy(sess);
+    }
+
+    // 2. Playground page with ?example=csv route: Init loads csv example and executes it!
+    let pg_src = std::fs::read_to_string(root.join("playground.gr")).expect("read playground.gr");
+    let cfg = r#"{"location":"/playground?example=csv"}"#;
+    let pg_sess = unsafe {
+        hemo_session_create(
+            HEMO_ABI_VERSION,
+            pg_src.as_ptr(),
+            pg_src.len(),
+            cfg.as_ptr(),
+            cfg.len(),
+        )
+    };
+    assert!(!pg_sess.is_null(), "playground.gr failed: {:?}", last_error_json());
+    let pg_json = read_ffi_string(|p, c, l| unsafe {
+        hemo_session_store_json(pg_sess, b"Playground".as_ptr(), 10, p, c, l)
+    });
+    let pg_val: serde_json::Value = serde_json::from_str(&pg_json).expect("parse Playground json");
+    assert_eq!(pg_val["active_id"], "csv", "expected ?example=csv to load csv snippet");
+    assert!(
+        pg_val["source"].as_str().unwrap_or("").contains("ActivePeople"),
+        "expected csv source to be loaded"
+    );
+
+    // Find the Run button action in the Playground snapshot and invoke it live!
+    let pg_snap = unsafe { hemo_session_current_snapshot(pg_sess) };
+    let mut pg_meta = HemoSnapshotMeta::default();
+    unsafe { hemo_snapshot_meta(pg_snap, &mut pg_meta) };
+    let mut run_action_id = None;
+    for ai in 0..pg_meta.action_count {
+        let aid = read_ffi_string(|p, c, l| unsafe { hemo_snapshot_action_id(pg_snap, ai, p, c, l) });
+        if aid.contains("/run_btn#click@") {
+            run_action_id = Some(aid);
+            break;
+        }
+    }
+    unsafe { hemo_snapshot_destroy(pg_snap) };
+    let run_aid = run_action_id.expect("expected Playground Run button action");
+    let run_commit = unsafe {
+        hemo_session_invoke_action_sync(
+            pg_sess,
+            run_aid.as_ptr(),
+            run_aid.len(),
+            std::ptr::null(),
+            0,
+        )
+    };
+    assert!(!run_commit.is_null(), "Playground Run failed: {:?}", last_error_json());
+    unsafe { hemo_commit_destroy(run_commit) };
+
+    let pg_after_json = read_ffi_string(|p, c, l| unsafe {
+        hemo_session_store_json(pg_sess, b"Playground".as_ptr(), 10, p, c, l)
+    });
+    let pg_after: serde_json::Value = serde_json::from_str(&pg_after_json).expect("parse Playground after Run");
+    assert_eq!(pg_after["has_run"], true, "expected Run to mark has_run=true");
+    assert_eq!(pg_after["run"]["ok"], true, "expected csv snippet to succeed: {pg_after}");
+    let final_state = pg_after["run"]["final_state"].as_str().unwrap_or("");
+    assert!(
+        final_state.contains("Ada") && final_state.contains("Sam"),
+        "expected filtered CSV names Ada and Sam, got: {final_state}"
+    );
+    unsafe { hemo_session_destroy(pg_sess) };
+
+    // 3. Docs & NotFound pages mount cleanly
+    for page in ["docs.gr", "not_found.gr"] {
+        let src = std::fs::read_to_string(root.join(page)).expect("read site page");
+        let s = unsafe {
+            hemo_session_create(
+                HEMO_ABI_VERSION,
+                src.as_ptr(),
+                src.len(),
+                std::ptr::null(),
+                0,
+            )
+        };
+        assert!(!s.is_null(), "{page} failed: {:?}", last_error_json());
+        unsafe { hemo_session_destroy(s) };
+    }
+
+    assert_zero_leaked_handles();
+}
+

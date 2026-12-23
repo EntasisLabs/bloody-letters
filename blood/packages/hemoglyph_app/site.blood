@@ -1,0 +1,234 @@
+/// Multi-page desktop router and Markdown docs stamper for Grapheme site apps.
+///
+/// Enables navigating seamlessly between `/`, `/playground`, `/docs/<slug>`,
+/// and `/404` inside a single native Hemoglyph window while keeping each page's
+/// `.gr` source completely unmodified.
+namespace hemoglyph_app
+
+pub struct DocEntry {
+    pub slug: str
+    pub section: str
+    pub title: str
+    pub md_rel: str
+    pub edit_href: str
+}
+
+priv fn doc_catalog() -> Vec<DocEntry> {
+    [
+        DocEntry { slug: "why-grapheme", section: "Start", title: "Why Grapheme", md_rel: "why-grapheme.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/why-grapheme.md" },
+        DocEntry { slug: "quickstart", section: "Start", title: "Quickstart", md_rel: "quickstart.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/quickstart.md" },
+        DocEntry { slug: "hero-workflow", section: "Start", title: "Hero workflow", md_rel: "hero-workflow.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/hero-workflow.md" },
+        DocEntry { slug: "language-tour", section: "Language", title: "Language tour", md_rel: "language-tour.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/language-tour.md" },
+        DocEntry { slug: "capabilities", section: "Language", title: "Capabilities & packages", md_rel: "capabilities.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/capabilities.md" },
+        DocEntry { slug: "playbooks", section: "Language", title: "Playbooks", md_rel: "playbooks.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/playbooks.md" },
+        DocEntry { slug: "faq", section: "Language", title: "FAQ", md_rel: "faq.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/faq.md" },
+        DocEntry { slug: "tutorials", section: "Learn", title: "Tutorials", md_rel: "tutorials/README.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/README.md" },
+        DocEntry { slug: "tutorials/01-first-value", section: "Learn", title: "01 · First value", md_rel: "tutorials/01-first-value.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/01-first-value.md" },
+        DocEntry { slug: "tutorials/02-language-core", section: "Learn", title: "02 · Language core", md_rel: "tutorials/02-language-core.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/02-language-core.md" },
+        DocEntry { slug: "tutorials/03-control-flow-and-state", section: "Learn", title: "03 · Control flow", md_rel: "tutorials/03-control-flow-and-state.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/03-control-flow-and-state.md" },
+        DocEntry { slug: "tutorials/04-integrations-and-policy", section: "Learn", title: "04 · Integrations", md_rel: "tutorials/04-integrations-and-policy.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/04-integrations-and-policy.md" },
+        DocEntry { slug: "tutorials/05-debugging-and-operations", section: "Learn", title: "05 · Debugging", md_rel: "tutorials/05-debugging-and-operations.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/05-debugging-and-operations.md" },
+        DocEntry { slug: "tutorials/06-realworld-scenarios", section: "Learn", title: "06 · Real-world", md_rel: "tutorials/06-realworld-scenarios.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/06-realworld-scenarios.md" },
+        DocEntry { slug: "tutorials/07-adoption-playbook", section: "Learn", title: "07 · Adoption", md_rel: "tutorials/07-adoption-playbook.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/07-adoption-playbook.md" },
+        DocEntry { slug: "tutorials/08-weekly-kpi-build-along", section: "Learn", title: "08 · Weekly KPI", md_rel: "tutorials/08-weekly-kpi-build-along.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/08-weekly-kpi-build-along.md" },
+        DocEntry { slug: "tutorials/09-support-triage-build-along", section: "Learn", title: "09 · Support triage", md_rel: "tutorials/09-support-triage-build-along.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/09-support-triage-build-along.md" },
+        DocEntry { slug: "tutorials/10-invoice-intake-build-along", section: "Learn", title: "10 · Invoice intake", md_rel: "tutorials/10-invoice-intake-build-along.md", edit_href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/tutorials/10-invoice-intake-build-along.md" },
+    ]
+}
+
+priv fn dir_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn read_file_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+}
+
+/// Locate the `docs/` folder for a Grapheme site directory.
+pub fn find_docs_dir(site_dir: str) -> str needs { std.sys.Fs } {
+    let local_docs = std.path.join(site_dir, "docs")
+    if dir_exists(local_docs) { return local_docs }
+    let up2 = std.path.join(site_dir, "../../docs")
+    if dir_exists(up2) { return up2 }
+    let sibling_grapheme = std.path.join(site_dir, "../../../grapheme/docs")
+    if dir_exists(sibling_grapheme) { return sibling_grapheme }
+    ""
+}
+
+/// Escape text as a Grapheme double-quoted string literal (preserving `{$` literally).
+priv fn grapheme_str_escape(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch == 34 {
+            b.push_str("\\\"")
+        } else if ch == 92 {
+            b.push_str("\\\\")
+        } else if ch == 10 {
+            b.push_str("\\n")
+        } else if ch == 13 {
+            b.push_str("\\r")
+        } else if ch == 9 {
+            b.push_str("\\t")
+        } else if ch == 123 && i + 1 < s.len() && s.byte(i + 1) == 36 {
+            // Prevent Grapheme string interpolation inside Markdown prose/code blocks.
+            b.push_str("{ ")
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    try { b.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn join_strs(items: Vec<str>, sep: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..items.len() {
+        if i > 0 { b.push_str(sep) }
+        b.push_str(items[i])
+    }
+    try { b.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+/// Strip leading `# Title` heading from a Markdown doc since `docs.gr` paints the title header.
+priv fn strip_leading_h1(md: str) -> str {
+    let lines = md.split("\n")
+    let out: Vec<str> = []
+    let skipped = false
+    for ln in lines {
+        if !skipped {
+            let t = ln.trim()
+            if t.is_empty() { continue }
+            if t.starts_with("# ") {
+                skipped = true
+                continue
+            }
+            skipped = true
+        }
+        out.push(ln.clone())
+    }
+    join_strs(out, "\n").trim().clone()
+}
+
+/// Stamp a `docs.gr` template with metadata and Markdown body for `slug`.
+pub fn stamp_docs_source(template_src: str, raw_slug: str, docs_dir: str) -> str needs { std.sys.Fs } {
+    let slug = if raw_slug.is_empty() { "why-grapheme" } else { raw_slug }
+    let catalog = doc_catalog()
+    let found_idx: i64 = -1
+    for i in 0..catalog.len() {
+        if catalog[i].slug == slug {
+            found_idx = i.to_i64()
+            break
+        }
+    }
+    if found_idx < 0 {
+        found_idx = 0
+    }
+    let idx = found_idx.to_u64()
+    let entry = catalog[idx]
+    let prev_title = if idx > 0 { catalog[idx - 1].title.clone() } else { "" }
+    let prev_href = if idx > 0 { "/docs/${catalog[idx - 1].slug}" } else { "" }
+    let next_title = if idx + 1 < catalog.len() { catalog[idx + 1].title.clone() } else { "" }
+    let next_href = if idx + 1 < catalog.len() { "/docs/${catalog[idx + 1].slug}" } else { "" }
+
+    let body_md = if !docs_dir.is_empty() {
+        let md_path = std.path.join(docs_dir, entry.md_rel)
+        match read_file_opt(md_path) {
+            .Some(raw) => strip_leading_h1(raw)
+            .None => "Documentation file `${entry.md_rel}` not found in `${docs_dir}`."
+        }
+    } else {
+        "Grapheme compiles `.gr` programs to a verified artifact and executes them step by step."
+    }
+
+    let out_lines: Vec<str> = []
+    for line in template_src.split("\n") {
+        if line.contains("// @DOC_SLUG") {
+            out_lines.push("  current_slug: String = \"${grapheme_str_escape(entry.slug)}\" // @DOC_SLUG")
+        } else if line.contains("// @DOC_SECTION") {
+            out_lines.push("  doc_section: String = \"${grapheme_str_escape(entry.section)}\" // @DOC_SECTION")
+        } else if line.contains("// @DOC_TITLE") {
+            out_lines.push("  doc_title: String = \"${grapheme_str_escape(entry.title)}\" // @DOC_TITLE")
+        } else if line.contains("// @DOC_PREV_TITLE") {
+            out_lines.push("  prev_title: String = \"${grapheme_str_escape(prev_title)}\" // @DOC_PREV_TITLE")
+        } else if line.contains("// @DOC_PREV_HREF") {
+            out_lines.push("  prev_href: String = \"${grapheme_str_escape(prev_href)}\" // @DOC_PREV_HREF")
+        } else if line.contains("// @DOC_NEXT_TITLE") {
+            out_lines.push("  next_title: String = \"${grapheme_str_escape(next_title)}\" // @DOC_NEXT_TITLE")
+        } else if line.contains("// @DOC_NEXT_HREF") {
+            out_lines.push("  next_href: String = \"${grapheme_str_escape(next_href)}\" // @DOC_NEXT_HREF")
+        } else if line.contains("// @DOC_EDIT_HREF") {
+            out_lines.push("  edit_href: String = \"${grapheme_str_escape(entry.edit_href)}\" // @DOC_EDIT_HREF")
+        } else if line.contains("// @DOC_BODY") {
+            out_lines.push("          content: \"${grapheme_str_escape(body_md)}\" // @DOC_BODY")
+        } else {
+            out_lines.push(line.clone())
+        }
+    }
+    join_strs(out_lines, "\n")
+}
+
+pub struct SiteRouteTarget {
+    pub file_path: str
+    pub source: str
+    pub location: str
+}
+
+/// Resolve an in-app route href (`/`, `/playground`, `/docs/<slug>`) against `site_dir`.
+pub fn resolve_site_route(site_dir: str, docs_dir: str, href: str) -> Option<SiteRouteTarget> needs { std.sys.Fs } {
+    if href.starts_with("http://") || href.starts_with("https://") {
+        return .None
+    }
+    let path_only = href.clone()
+    if path_only.contains("#") {
+        let p = path_only.split("#")
+        if !p.is_empty() { path_only = p[0].clone() }
+    }
+    if path_only.contains("?") {
+        let p = path_only.split("?")
+        if !p.is_empty() { path_only = p[0].clone() }
+    }
+    if path_only.ends_with("/") && path_only.len() > 1 {
+        path_only = path_only[0 .. path_only.len() - 1].clone()
+    }
+
+    if path_only == "/" || path_only.is_empty() {
+        let p = std.path.join(site_dir, "landing.gr")
+        if read_file_opt(p) is .Some(src) {
+            return .Some(SiteRouteTarget { file_path: p, source: move src, location: "/" })
+        }
+        return .None
+    }
+
+    if path_only == "/playground" {
+        let p = std.path.join(site_dir, "playground.gr")
+        if read_file_opt(p) is .Some(src) {
+            return .Some(SiteRouteTarget { file_path: p, source: move src, location: href.clone() })
+        }
+        return .None
+    }
+
+    if path_only == "/docs" || path_only.starts_with("/docs/") {
+        let slug = if path_only.starts_with("/docs/") {
+            path_only[6 .. path_only.len()].clone()
+        } else {
+            "why-grapheme"
+        }
+        let p = std.path.join(site_dir, "docs.gr")
+        if read_file_opt(p) is .Some(tpl) {
+            let stamped = stamp_docs_source(tpl, slug, docs_dir)
+            return .Some(SiteRouteTarget { file_path: p, source: move stamped, location: "/docs/${slug}" })
+        }
+        return .None
+    }
+
+    let nf = std.path.join(site_dir, "not_found.gr")
+    if read_file_opt(nf) is .Some(src) {
+        return .Some(SiteRouteTarget { file_path: nf, source: move src, location: href.clone() })
+    }
+    .None
+}

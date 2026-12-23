@@ -18,11 +18,15 @@ priv struct AppState {
     dark_mode: bool
     dev_mode: bool
     source_path: str
+    site_dir: str = ""
+    docs_dir: str = ""
     last_source: str
     window_title: str
     error_banner: Option<str> = .None
     pending_actions: Vec<(str, str)> = []
     pending_reload_source: Option<str> = .None
+    pending_navigate: Option<str> = .None
+    pending_redecode: bool = false
 }
 
 priv fn write_stdout(s: str) needs { std.sys.Stdio } {
@@ -45,7 +49,25 @@ priv fn resolve_entry_file(opts: CliOptions) -> (str, str) needs { std.sys.Fs } 
         let main_rel = extract_toml_main(toml_text)
         return (std.path.join(target, main_rel), target.clone())
     }
-    (std.path.join(target, "app.gr"), target.clone())
+    let app_path = std.path.join(target, "app.gr")
+    if try { std.sys.Fs.exists(app_path)? } catch { std.sys.IoError { .. } => false } {
+        return (app_path, target.clone())
+    }
+    let landing_path = std.path.join(target, "landing.gr")
+    if try { std.sys.Fs.exists(landing_path)? } catch { std.sys.IoError { .. } => false } {
+        return (landing_path, target.clone())
+    }
+    (app_path, target.clone())
+}
+
+priv fn effective_dark_mode(opts: CliOptions, theme_name: str) -> bool {
+    if opts.dark_mode_explicit {
+        return opts.dark_mode
+    }
+    if theme_name == "SiteTheme" {
+        return false
+    }
+    opts.dark_mode
 }
 
 priv fn run_headless(source: str, opts: CliOptions) -> u8 needs { hemoglyph_ffi.HemoSys, std.sys.Stdio } {
@@ -68,7 +90,8 @@ priv fn run_headless(source: str, opts: CliOptions) -> u8 needs { hemoglyph_ffi.
             return 1
         }
     }
-    let tree = snap.decode_tree(opts.dark_mode)
+    let dark = effective_dark_mode(opts, snap.theme_name())
+    let tree = snap.decode_tree(dark)
     snap.close()
 
     let diags = hemoglyph.validate_tree(tree)
@@ -107,15 +130,14 @@ priv fn run_headless(source: str, opts: CliOptions) -> u8 needs { hemoglyph_ffi.
                 return 1
             }
         }
-        tree = next_snap.decode_tree(opts.dark_mode)
+        tree = next_snap.decode_tree(dark)
         next_snap.close()
         commit.close()
     }
 
     // Project headlessly through Blood's retained UI slab engine.
-    let w = ui.Scene.open<hemoglyph.HemoMsg>(256, 720.0, 560.0)
+    let w = ui.Scene.open<hemoglyph.HemoMsg>(1024, 1200.0, 820.0)
     let sh = ui.FakeShell {}
-    let dark = opts.dark_mode
     w.step_with(tree, mut sh, ui.OutlineText {}, { t, mut v => hemoglyph.project_tree(t, dark, .None, mut v) })
 
     let store_json = sess.store_json(tree.store)
@@ -131,6 +153,9 @@ priv fn handle_app_msg(mut s: AppState, move msg: hemoglyph.HemoMsg, mut cmds: u
         .Click { action_id } => {
             s.pending_actions.push((move action_id, ""))
         }
+        .Navigate { href } => {
+            s.pending_navigate = .Some(move href)
+        }
         .TextChange { action_id, value } => {
             if !action_id.is_empty() {
                 s.pending_actions.push((move action_id, text_change_payload_json(value)))
@@ -141,7 +166,10 @@ priv fn handle_app_msg(mut s: AppState, move msg: hemoglyph.HemoMsg, mut cmds: u
                 s.pending_actions.push((move action_id, text_change_payload_json(value)))
             }
         }
-        .ToggleTheme => s.dark_mode = !s.dark_mode
+        .ToggleTheme => {
+            s.dark_mode = !s.dark_mode
+            s.pending_redecode = true
+        }
         .DismissError => s.error_banner = .None
         .Quit => cmds.quit()
         .WorkerWake => ()
@@ -221,10 +249,24 @@ priv fn pump_session_turn(sess: hemoglyph_ffi.SessionHandle, mut state: AppState
     should_wake
 }
 
+priv fn make_window_title(glyph: str, dev_mode: bool) -> str {
+    if dev_mode { "${glyph} — Hemoglyph (dev)" } else { "${glyph} — Hemoglyph" }
+}
+
 priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_mode: bool) -> u8 needs { hemoglyph_ffi.HemoSys, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    let site_dir = try { std.path.parent(source_path)? } catch { NotFound { .. } => opts.project_root.clone() }
+    let docs_dir = find_docs_dir(site_dir)
+
+    // If launching docs.gr directly, stamp the default doc page so Markdown renders immediately.
+    let initial_source = if source_path.ends_with("docs.gr") && source.contains("// @DOC_BODY") {
+        stamp_docs_source(source, "why-grapheme", docs_dir)
+    } else {
+        source.clone()
+    }
+
     let cfg = build_session_config_json(opts)
     let sess = try {
-        hemoglyph_ffi.SessionHandle.create(source, cfg)?
+        hemoglyph_ffi.SessionHandle.create(initial_source, cfg)?
     } catch {
         hemoglyph_ffi.BridgeError { json, .. } => {
             write_stderr("hemoglyph: failed to start session: ${json}")
@@ -241,7 +283,8 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
             return 1
         }
     }
-    let tree0 = snap0.decode_tree(opts.dark_mode)
+    let init_dark = effective_dark_mode(opts, snap0.theme_name())
+    let tree0 = snap0.decode_tree(init_dark)
     snap0.close()
 
     let diags = hemoglyph.validate_tree(tree0)
@@ -251,15 +294,17 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
         .Some("${diags[0].code}: ${diags[0].message}")
     }
 
-    let title = if dev_mode { "${tree0.glyph} — Hemoglyph (dev)" } else { "${tree0.glyph} — Hemoglyph" }
+    let title = make_window_title(tree0.glyph, dev_mode)
     let wake_fd = sess.wake_fd()
 
     let state = AppState {
         tree: move tree0
-        dark_mode: opts.dark_mode
+        dark_mode: init_dark
         dev_mode
         source_path: source_path.clone()
-        last_source: source.clone()
+        site_dir: move site_dir
+        docs_dir: move docs_dir
+        last_source: initial_source.clone()
         window_title: move title
         error_banner: move init_banner
     }
@@ -270,7 +315,7 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
     while runner.next(
         mut state,
         { s, mut sh =>
-            sh.window(.Main, s.window_title, 720.0, 560.0)
+            sh.window(.Main, s.window_title, 1200.0, 820.0)
             sh.on_close(.Quit)
             sh.on_quit(.Quit)
             if wake_fd >= 0 {
@@ -290,6 +335,69 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
         if runner.has_open_error(.Main) {
             write_stderr("hemoglyph: unable to open native GPU window in this environment (pass --headless for headless mode)")
             return 2
+        }
+
+        // Handle in-window multi-page site navigation (`Link` clicks).
+        if std.mem.take(mut state.pending_navigate) is .Some(href) {
+            if href.starts_with("http://") || href.starts_with("https://") {
+                write_stderr("hemoglyph: external link -> ${href}")
+            } else if resolve_site_route(state.site_dir, state.docs_dir, href) is .Some(target) {
+                let nav_opts = CliOptions {
+                    project_root: opts.project_root.clone()
+                    grants: opts.grants.clone()
+                    location: target.location.clone()
+                    ..CliOptions {}
+                }
+                let nav_cfg = build_session_config_json(nav_opts)
+                let created: Option<hemoglyph_ffi.SessionHandle> = try {
+                    .Some(hemoglyph_ffi.SessionHandle.create(target.source, nav_cfg)?)
+                } catch {
+                    hemoglyph_ffi.BridgeError { json, .. } => {
+                        state.error_banner = .Some("navigation error (${href}): ${json}")
+                        runner.invalidate_all()
+                        .None
+                    }
+                }
+                if move created is .Some(next_sess) {
+                    let old_sess = std.mem.replace(mut sess, move next_sess)
+                    old_sess.close()
+                    wake_fd = sess.wake_fd()
+                    state.source_path = target.file_path
+                    state.last_source = target.source
+                    state.pending_actions.clear()
+                    state.pending_reload_source = .None
+                    let nav_snap: Option<hemoglyph_ffi.SnapshotHandle> = try {
+                        .Some(sess.current_snapshot()?)
+                    } catch {
+                        hemoglyph_ffi.BridgeError { json, .. } => {
+                            state.error_banner = .Some(move json)
+                            .None
+                        }
+                    }
+                    if move nav_snap is .Some(ns) {
+                        let next_tree = ns.decode_tree(state.dark_mode)
+                        ns.close()
+                        state.window_title = make_window_title(next_tree.glyph, state.dev_mode)
+                        state.tree = move next_tree
+                        state.error_banner = .None
+                    }
+                    runner.invalidate_all()
+                }
+            }
+        }
+
+        if state.pending_redecode {
+            state.pending_redecode = false
+            let rs: Option<hemoglyph_ffi.SnapshotHandle> = try {
+                .Some(sess.current_snapshot()?)
+            } catch {
+                hemoglyph_ffi.BridgeError { .. } => .None
+            }
+            if move rs is .Some(s_snap) {
+                state.tree = s_snap.decode_tree(state.dark_mode)
+                s_snap.close()
+                runner.invalidate_all()
+            }
         }
 
         if pump_session_turn(sess, mut state) {

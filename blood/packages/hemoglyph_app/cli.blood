@@ -16,11 +16,13 @@ pub struct CliOptions {
     pub glyph: str = ""
     pub headless: bool = false
     pub dark_mode: bool = true
+    pub dark_mode_explicit: bool = false
     pub out_dir: str = "dist"
     pub emit_blood: bool = false
     pub actions: Vec<str> = []
     pub project_root: str = "."
     pub grants: Vec<str> = []
+    pub location: str = ""
 }
 
 priv fn is_subcommand(arg: str) -> bool {
@@ -57,11 +59,13 @@ pub fn parse_args(args: Vec<str>) -> CliOptions {
         }
         if a == "--dark" {
             opts.dark_mode = true
+            opts.dark_mode_explicit = true
             i += 1
             continue
         }
         if a == "--light" {
             opts.dark_mode = false
+            opts.dark_mode_explicit = true
             i += 1
             continue
         }
@@ -160,6 +164,11 @@ pub fn build_session_config_json(opts: CliOptions) -> str {
             b.push_str("\"")
         }
         b.push_str("]")
+    }
+    if !opts.location.is_empty() {
+        b.push_str(",\"location\":\"")
+        b.push_str(json_escape(opts.location))
+        b.push_str("\"")
     }
     b.push_str("}")
     try { b.to_str()? } catch { std.Malformed { .. } => "{}" }

@@ -16,6 +16,7 @@ grapheme-sdk.workspace = true
 grapheme-runtime.workspace = true
 grapheme-artifact.workspace = true
 grapheme-compiler.workspace = true
+grapheme-stdlib.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 libc.workspace = true
