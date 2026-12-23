@@ -113,14 +113,19 @@ test "starter template runs through Runner.open_headless and pump_session_turn w
         assert !pump_session_turn(sess, mut state)
         assert state.tree.revision == 0
 
-        // 2. Drive one turn through ui.app.Runner.open_headless with sh.fd(wake_fd)
-        //    just like run_native_window.
+        // 2. Drive turns through ui.app.Runner.open_headless with sh.fd(wake_fd)
+        //    just like run_native_window. After queuing an Increment click and pumping
+        //    the worker commit, calling runner.invalidate_all() must cause the very next
+        //    Runner.next turn to redraw revision 1 (no 1-click lag).
         let runner = ui.app.Runner.open_headless<WinId, hemoglyph.HemoMsg>(.Scale1x)
         defer runner.close()
         runner.set_quit_policy(.Explicit)
         runner.wake_now()
 
         let turns: u64 = 0
+        let draw_count: u64 = 0
+        let last_drawn_rev: u64 = 999
+        let main_opened = false
         while runner.next(
             mut state,
             { s, mut sh =>
@@ -132,6 +137,8 @@ test "starter template runs through Runner.open_headless and pump_session_turn w
                 }
             },
             { _win, s, mut v =>
+                draw_count += 1
+                last_drawn_rev = s.tree.revision
                 hemoglyph.project_tree(s.tree, s.dark_mode, s.error_banner, mut v)
             },
             { mut s, move msg, mut cmds =>
@@ -139,24 +146,37 @@ test "starter template runs through Runner.open_headless and pump_session_turn w
             },
         ) {
             turns += 1
-            let _ = pump_session_turn(sess, mut state)
-            runner.request_quit()
-        }
-        assert turns == 1
-
-        // 3. Queue an Increment click and pump until the worker commits revision 1.
-        state.pending_actions.push(("CounterView/actions/increment#click@1", ""))
-        let woke = false
-        let tries: u64 = 0
-        while tries < 200000 && state.tree.revision < 1 {
-            if pump_session_turn(sess, mut state) {
-                woke = true
+            if runner.is_open(.Main) {
+                main_opened = true
             }
-            tries += 1
+            if turns == 1 {
+                if main_opened {
+                    assert draw_count >= 1
+                    assert last_drawn_rev == 0
+                }
+                // Queue an Increment click and pump until the worker commits revision 1.
+                state.pending_actions.push(("CounterView/actions/increment#click@1", ""))
+                let woke = false
+                let tries: u64 = 0
+                while tries < 200000 && state.tree.revision < 1 {
+                    if pump_session_turn(sess, mut state) {
+                        woke = true
+                    }
+                    tries += 1
+                }
+                assert woke
+                assert state.tree.revision == 1
+                assert state.error_banner is .None
+                runner.invalidate_all()
+                runner.wake_now()
+            } else {
+                runner.request_quit()
+            }
         }
-        assert woke
-        assert state.tree.revision == 1
-        assert state.error_banner is .None
+        assert turns == 2
+        if main_opened {
+            assert last_drawn_rev == 1
+        }
 
         let found_updated = false
         for n in state.tree.nodes {
@@ -168,7 +188,7 @@ test "starter template runs through Runner.open_headless and pump_session_turn w
         }
         assert found_updated
 
-        // 4. Queue a stale action and verify error_banner populates cleanly without trapping.
+        // 3. Queue a stale action and verify error_banner populates cleanly without trapping.
         state.pending_actions.push(("CounterView/actions/increment#click@99", ""))
         let tries2: u64 = 0
         while tries2 < 200000 && state.error_banner is .None {
