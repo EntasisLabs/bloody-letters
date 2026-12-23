@@ -186,3 +186,114 @@ test "C ABI enforces version mismatch, stale action rejection, and hot reload ro
         assert stats.live_commits == 0
     }
 }
+
+test "poll_event handles empty queue, async commits with snapshot decode, errors, and reload without trapping" {
+    provide { HemoSys } {
+        let sess = try { SessionHandle.create(COUNTER_GR, "")? } catch { BridgeError { .. } => { assert false; return } }
+        defer sess.close()
+
+        // 1. Empty poll must return .None without trapping on null out_snap!
+        if sess.poll_event() is .Some(ev) {
+            ev.close()
+            assert false
+        }
+
+        // 2. Dispatch async click and poll until we get the commit event with snapshot.
+        let req = try { sess.dispatch_action_async("CounterView/actions/increment#click@1", "")? } catch { BridgeError { .. } => { assert false; return } }
+        assert req == 1
+
+        let got_commit = false
+        let decoded_count_1 = false
+        let tries: u64 = 0
+        while tries < 200000 && !got_commit {
+            if sess.poll_event() is .Some(ev) {
+                let kind = ev.info.kind
+                let rev = ev.info.revision
+                let maybe_tree: Option<hemoglyph.HemoTree> = .None
+                if ev.snapshot is .Some(ref_snap) {
+                    maybe_tree = .Some(ref_snap.decode_tree(true))
+                }
+                ev.close()
+                if kind == HEMO_EVENT_COMMIT {
+                    assert rev == 1
+                    got_commit = true
+                    if maybe_tree is .Some(tree) {
+                        for n in tree.nodes {
+                            if n.key == "CounterView/value" {
+                                let txt = n.prop_str("content") ?? ""
+                                assert txt == "Count: 1 (doubled: 2)"
+                                decoded_count_1 = true
+                            }
+                        }
+                    }
+                }
+            }
+            tries += 1
+        }
+        assert got_commit
+        assert decoded_count_1
+        sess.drain_wake()
+
+        // 3. Dispatch stale action asynchronously -> HEMO_EVENT_ERROR with null snapshot and BridgeError!
+        let req2 = try { sess.dispatch_action_async("CounterView/actions/increment#click@99", "")? } catch { BridgeError { .. } => { assert false; return } }
+        assert req2 == 2
+
+        let got_err = false
+        let err_code: i32 = 0
+        let tries2: u64 = 0
+        while tries2 < 200000 && !got_err {
+            if sess.poll_event() is .Some(ev) {
+                let kind = ev.info.kind
+                let has_snap = ev.snapshot is .Some(_)
+                let ev_err = ev.error.clone()
+                ev.close()
+                if kind == HEMO_EVENT_ERROR {
+                    assert !has_snap
+                    if ev_err is .Some(be) {
+                        err_code = be.code
+                    }
+                    got_err = true
+                }
+            }
+            tries2 += 1
+        }
+        assert got_err
+        assert err_code == HEMO_ERR_STALE_ACTION
+        sess.drain_wake()
+
+        // 4. Async broken hot reload -> HEMO_EVENT_ERROR with null snapshot and preserved state!
+        let req3 = try { sess.dispatch_reload_async("state Broken { !!! }")? } catch { BridgeError { .. } => { assert false; return } }
+        assert req3 == 3
+
+        let got_reload_err = false
+        let reload_code: i32 = 0
+        let tries3: u64 = 0
+        while tries3 < 200000 && !got_reload_err {
+            if sess.poll_event() is .Some(ev) {
+                let kind = ev.info.kind
+                let has_snap = ev.snapshot is .Some(_)
+                let ev_err = ev.error.clone()
+                ev.close()
+                if kind == HEMO_EVENT_ERROR {
+                    assert !has_snap
+                    if ev_err is .Some(be) {
+                        reload_code = be.code
+                    }
+                    got_reload_err = true
+                }
+            }
+            tries3 += 1
+        }
+        assert got_reload_err
+        assert reload_code == HEMO_ERR_COMPILE
+        assert sess.store_json("Counter").contains("\"count\":1")
+        sess.drain_wake()
+    }
+
+    provide { HemoSys } {
+        let stats = handle_stats()
+        assert stats.live_sessions == 0
+        assert stats.live_snapshots == 0
+        assert stats.live_commits == 0
+    }
+}

@@ -385,18 +385,16 @@ pub fn SessionHandle.store_json(sess: SessionHandle, store: str) -> str needs { 
 
 pub fn SessionHandle.poll_event(sess: SessionHandle) -> Option<PolledEvent> needs { HemoSys } {
     let info = HemoEventInfo {}
-    let snap_ptr = std.ffi.MutPtr.null<u8>()
+    let snap_ptr: Option<std.ffi.MutPtr<u8>> = .None
     let rc = HemoSys.session_poll_event(sess.raw, mut info, mut snap_ptr)
     if rc != HEMO_OK { return .None }
-    let snap: Option<SnapshotHandle> = if info.has_snapshot != 0 && !snap_ptr.is_null() {
-        .Some(SnapshotHandle { raw: snap_ptr })
-    } else {
-        .None
+    let err: Option<BridgeError> = .None
+    if info.kind == HEMO_EVENT_ERROR {
+        err = .Some(last_bridge_error())
     }
-    let err: Option<BridgeError> = if info.kind == HEMO_EVENT_ERROR {
-        .Some(last_bridge_error())
-    } else {
-        .None
+    let snap: Option<SnapshotHandle> = match snap_ptr {
+        .Some(raw) => if info.has_snapshot != 0 { .Some(SnapshotHandle { raw }) } else { .None }
+        .None => .None
     }
     .Some(PolledEvent { info, snapshot: move snap, error: move err })
 }
