@@ -1,0 +1,187 @@
+/// Native window turn-loop tests for `hemoglyph_app` using the starter template.
+namespace hemoglyph_app
+
+const STARTER_TEMPLATE_GR: str = """
+theme HemoTheme {
+  surface: "#14161a"
+  panel: "#1c2026"
+  ink: "#f2f4f8"
+  muted: "#98a2b3"
+  accent: "#d9383a"
+  border: "#2d333d"
+  dark {
+    surface: "#14161a"
+    panel: "#1c2026"
+    ink: "#f2f4f8"
+    muted: "#98a2b3"
+    accent: "#ef4444"
+    border: "#2d333d"
+  }
+}
+
+state Counter {
+  count: Int = 0
+  derive double: Int = $$count * 2
+}
+
+mutation Increment on Counter {
+  apply { count: $$count + 1 }
+}
+
+mutation Add($$by: Int) on Counter {
+  apply { count: $$count + $$by }
+}
+
+mutation Reset on Counter {
+  apply { count: 0 }
+}
+
+view CounterView on Counter {
+  Column(gap: 12) {
+    style {
+      padding: 24
+      fill: HemoTheme.surface
+    }
+    heading: Text(content: "my-app", role: "title") {
+      style {
+        size: 22
+        weight: bold
+        color: HemoTheme.ink
+      }
+    }
+    value: Text("Count: {$$count} (doubled: {$$double})") {
+      style {
+        size: 16
+        color: HemoTheme.muted
+      }
+    }
+    actions: Row(gap: 8) {
+      increment: Button(label: "Increment", variant: "primary") {
+        on click: Increment
+      }
+      add_five: Button(label: "Add 5", variant: "secondary") {
+        on click: Add(by: 5)
+      }
+      reset: Button(label: "Reset", variant: "quiet") {
+        on click: Reset
+      }
+    }
+  }
+}
+
+glyph App on Counter theme HemoTheme {
+  expose Increment, Add, Reset
+  CounterView
+}
+"""
+
+test "starter template runs through Runner.open_headless and pump_session_turn without trapping" {
+    provide { std.sys.Host, hemoglyph_ffi.HemoSys, ui.WindowHost } {
+        let sess = try {
+            hemoglyph_ffi.SessionHandle.create(STARTER_TEMPLATE_GR, "")?
+        } catch {
+            hemoglyph_ffi.BridgeError { .. } => { assert false; return }
+        }
+        defer sess.close()
+
+        let snap0 = try {
+            sess.current_snapshot()?
+        } catch {
+            hemoglyph_ffi.BridgeError { .. } => { assert false; return }
+        }
+        let tree0 = snap0.decode_tree(true)
+        snap0.close()
+
+        assert tree0.glyph == "App"
+        assert tree0.store == "Counter"
+        assert hemoglyph.validate_tree(tree0).is_empty()
+
+        let wake_fd = sess.wake_fd()
+        assert wake_fd >= 0
+
+        let state = AppState {
+            tree: move tree0
+            dark_mode: true
+            dev_mode: false
+            source_path: ""
+            last_source: STARTER_TEMPLATE_GR
+            window_title: "App — Hemoglyph"
+            error_banner: .None
+        }
+
+        // 1. First turn: empty pump must succeed cleanly with zero traps.
+        assert !pump_session_turn(sess, mut state)
+        assert state.tree.revision == 0
+
+        // 2. Drive one turn through ui.app.Runner.open_headless with sh.fd(wake_fd)
+        //    just like run_native_window.
+        let runner = ui.app.Runner.open_headless<WinId, hemoglyph.HemoMsg>(.Scale1x)
+        defer runner.close()
+        runner.set_quit_policy(.Explicit)
+        runner.wake_now()
+
+        let turns: u64 = 0
+        while runner.next(
+            mut state,
+            { s, mut sh =>
+                sh.window(.Main, s.window_title, 720.0, 560.0)
+                sh.on_close(.Quit)
+                sh.on_quit(.Quit)
+                if wake_fd >= 0 {
+                    sh.fd(wake_fd, .WorkerWake)
+                }
+            },
+            { _win, s, mut v =>
+                hemoglyph.project_tree(s.tree, s.dark_mode, s.error_banner, mut v)
+            },
+            { mut s, move msg, mut cmds =>
+                handle_app_msg(mut s, move msg, mut cmds)
+            },
+        ) {
+            turns += 1
+            let _ = pump_session_turn(sess, mut state)
+            runner.request_quit()
+        }
+        assert turns == 1
+
+        // 3. Queue an Increment click and pump until the worker commits revision 1.
+        state.pending_actions.push(("CounterView/actions/increment#click@1", ""))
+        let woke = false
+        let tries: u64 = 0
+        while tries < 200000 && state.tree.revision < 1 {
+            if pump_session_turn(sess, mut state) {
+                woke = true
+            }
+            tries += 1
+        }
+        assert woke
+        assert state.tree.revision == 1
+        assert state.error_banner is .None
+
+        let found_updated = false
+        for n in state.tree.nodes {
+            if n.key == "CounterView/value" {
+                let txt = n.prop_str("content") ?? ""
+                assert txt == "Count: 1 (doubled: 2)"
+                found_updated = true
+            }
+        }
+        assert found_updated
+
+        // 4. Queue a stale action and verify error_banner populates cleanly without trapping.
+        state.pending_actions.push(("CounterView/actions/increment#click@99", ""))
+        let tries2: u64 = 0
+        while tries2 < 200000 && state.error_banner is .None {
+            let _ = pump_session_turn(sess, mut state)
+            tries2 += 1
+        }
+        assert state.error_banner is .Some(_)
+    }
+
+    provide { hemoglyph_ffi.HemoSys } {
+        let stats = hemoglyph_ffi.handle_stats()
+        assert stats.live_sessions == 0
+        assert stats.live_snapshots == 0
+        assert stats.live_commits == 0
+    }
+}

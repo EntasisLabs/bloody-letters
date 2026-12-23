@@ -162,7 +162,7 @@ pub extern service HemoSys {
 
     fn session_invoke_action_sync(session: std.ffi.MutPtr<u8>, action_id: [u8], payload_json: [u8]) -> Option<std.ffi.MutPtr<u8>> = "hemo_session_invoke_action_sync"
     fn session_dispatch_action_async(session: std.ffi.MutPtr<u8>, action_id: [u8], payload_json: [u8], mut out_req_id: u64) -> i32 = "hemo_session_dispatch_action_async"
-    fn session_poll_event(session: std.ffi.MutPtr<u8>, mut out_info: HemoEventInfo, mut out_snap: std.ffi.MutPtr<u8>) -> i32 = "hemo_session_poll_event"
+    fn session_poll_event(session: std.ffi.MutPtr<u8>, mut out_info: HemoEventInfo, mut out_snap: Option<std.ffi.MutPtr<u8>>) -> i32 = "hemo_session_poll_event"
 
     fn session_reload_sync(session: std.ffi.MutPtr<u8>, source: [u8]) -> i32 = "hemo_session_reload_sync"
     fn session_dispatch_reload_async(session: std.ffi.MutPtr<u8>, source: [u8], mut out_req_id: u64) -> i32 = "hemo_session_dispatch_reload_async"

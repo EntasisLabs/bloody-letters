@@ -126,6 +126,101 @@ priv fn run_headless(source: str, opts: CliOptions) -> u8 needs { hemoglyph_ffi.
     0
 }
 
+priv fn handle_app_msg(mut s: AppState, move msg: hemoglyph.HemoMsg, mut cmds: ui.Cmds<hemoglyph.HemoMsg>) needs { std.sys.Fs } {
+    match move msg {
+        .Click { action_id } => {
+            s.pending_actions.push((move action_id, ""))
+        }
+        .TextChange { action_id, value } => {
+            if !action_id.is_empty() {
+                s.pending_actions.push((move action_id, text_change_payload_json(value)))
+            }
+        }
+        .TextSubmit { action_id, value } => {
+            if !action_id.is_empty() {
+                s.pending_actions.push((move action_id, text_change_payload_json(value)))
+            }
+        }
+        .ToggleTheme => s.dark_mode = !s.dark_mode
+        .DismissError => s.error_banner = .None
+        .Quit => cmds.quit()
+        .WorkerWake => ()
+        .PollWatch => {
+            if s.dev_mode && !s.source_path.is_empty() {
+                let current_text = try { std.sys.Fs.read_text(s.source_path)? } catch { std.sys.IoError { .. } => s.last_source.clone(), std.Malformed { .. } => s.last_source.clone() }
+                if current_text != s.last_source {
+                    s.last_source = current_text.clone()
+                    s.pending_reload_source = .Some(move current_text)
+                }
+            }
+        }
+    }
+}
+
+priv fn pump_session_turn(sess: hemoglyph_ffi.SessionHandle, mut state: AppState) -> bool needs { hemoglyph_ffi.HemoSys } {
+    let should_wake = false
+
+    // Dispatch queued UI events to the off-UI-thread Grapheme worker.
+    if !state.pending_actions.is_empty() {
+        let queued = std.mem.take(mut state.pending_actions)
+        for pair in queued {
+            let (aid, pay) = pair
+            let _ = try {
+                sess.dispatch_action_async(aid, pay)?
+            } catch {
+                hemoglyph_ffi.BridgeError { json, .. } => {
+                    state.error_banner = .Some(move json)
+                    should_wake = true
+                    0u64
+                }
+            }
+        }
+    }
+
+    if std.mem.take(mut state.pending_reload_source) is .Some(next_src) {
+        let _ = try {
+            sess.dispatch_reload_async(next_src)?
+        } catch {
+            hemoglyph_ffi.BridgeError { json, .. } => {
+                state.error_banner = .Some(move json)
+                should_wake = true
+                0u64
+            }
+        }
+    }
+
+    // Drain all completed worker commits / intermediate task steps non-blockingly.
+    sess.drain_wake()
+    while sess.poll_event() is .Some(ev) {
+        let kind = ev.info.kind
+        let ev_err = ev.error.clone()
+        let next_tree: Option<hemoglyph.HemoTree> = .None
+        if ev.snapshot is .Some(ref_snap) {
+            next_tree = .Some(ref_snap.decode_tree(state.dark_mode))
+        }
+        ev.close()
+
+        if next_tree is .Some(t) {
+            let vdiags = hemoglyph.validate_tree(t)
+            if !vdiags.is_empty() {
+                state.error_banner = .Some("${vdiags[0].code}: ${vdiags[0].message}")
+            } else if kind == hemoglyph_ffi.HEMO_EVENT_RELOAD_OK {
+                state.error_banner = .None
+            }
+            state.tree = move t
+            should_wake = true
+        }
+        if kind == hemoglyph_ffi.HEMO_EVENT_ERROR {
+            if ev_err is .Some(be) {
+                state.error_banner = .Some(be.json)
+                should_wake = true
+            }
+        }
+    }
+
+    should_wake
+}
+
 priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_mode: bool) -> u8 needs { hemoglyph_ffi.HemoSys, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
     let cfg = build_session_config_json(opts)
     let sess = try {
@@ -189,34 +284,7 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
             hemoglyph.project_tree(s.tree, s.dark_mode, s.error_banner, mut v)
         },
         { mut s, move msg, mut cmds =>
-            match move msg {
-                .Click { action_id } => {
-                    s.pending_actions.push((move action_id, ""))
-                }
-                .TextChange { action_id, value } => {
-                    if !action_id.is_empty() {
-                        s.pending_actions.push((move action_id, text_change_payload_json(value)))
-                    }
-                }
-                .TextSubmit { action_id, value } => {
-                    if !action_id.is_empty() {
-                        s.pending_actions.push((move action_id, text_change_payload_json(value)))
-                    }
-                }
-                .ToggleTheme => s.dark_mode = !s.dark_mode
-                .DismissError => s.error_banner = .None
-                .Quit => cmds.quit()
-                .WorkerWake => ()
-                .PollWatch => {
-                    if s.dev_mode && !s.source_path.is_empty() {
-                        let current_text = try { std.sys.Fs.read_text(s.source_path)? } catch { std.sys.IoError { .. } => s.last_source.clone(), std.Malformed { .. } => s.last_source.clone() }
-                        if current_text != s.last_source {
-                            s.last_source = current_text.clone()
-                            s.pending_reload_source = .Some(move current_text)
-                        }
-                    }
-                }
-            }
+            handle_app_msg(mut s, move msg, mut cmds)
         },
     ) {
         if runner.has_open_error(.Main) {
@@ -224,60 +292,8 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
             return 2
         }
 
-        // Dispatch queued UI events to the off-UI-thread Grapheme worker.
-        if !state.pending_actions.is_empty() {
-            let queued = std.mem.take(mut state.pending_actions)
-            for pair in queued {
-                let (aid, pay) = pair
-                let _ = try {
-                    sess.dispatch_action_async(aid, pay)?
-                } catch {
-                    hemoglyph_ffi.BridgeError { json, .. } => {
-                        state.error_banner = .Some(move json)
-                        0u64
-                    }
-                }
-            }
-        }
-
-        if std.mem.take(mut state.pending_reload_source) is .Some(next_src) {
-            let _ = try {
-                sess.dispatch_reload_async(next_src)?
-            } catch {
-                hemoglyph_ffi.BridgeError { json, .. } => {
-                    state.error_banner = .Some(move json)
-                    0u64
-                }
-            }
-        }
-
-        // Drain all completed worker commits / intermediate task steps non-blockingly.
-        sess.drain_wake()
-        while sess.poll_event() is .Some(ev) {
-            let kind = ev.info.kind
-            let ev_err = ev.error.clone()
-            let next_tree: Option<hemoglyph.HemoTree> = match ev.snapshot {
-                .Some(ref_snap) => .Some(ref_snap.decode_tree(state.dark_mode))
-                .None => .None
-            }
-            ev.close()
-
-            if next_tree is .Some(t) {
-                let vdiags = hemoglyph.validate_tree(t)
-                if !vdiags.is_empty() {
-                    state.error_banner = .Some("${vdiags[0].code}: ${vdiags[0].message}")
-                } else if kind == hemoglyph_ffi.HEMO_EVENT_RELOAD_OK {
-                    state.error_banner = .None
-                }
-                state.tree = move t
-                runner.wake_now()
-            }
-            if kind == hemoglyph_ffi.HEMO_EVENT_ERROR {
-                if ev_err is .Some(be) {
-                    state.error_banner = .Some(be.json)
-                    runner.wake_now()
-                }
-            }
+        if pump_session_turn(sess, mut state) {
+            runner.wake_now()
         }
     }
     0
