@@ -1,0 +1,529 @@
+// Docs page template for grapheme-lang.org/docs/*.
+// Standalone render shows a sample doc; scripts/site-build.sh stamps all 18
+// routes from EntasisLabs/grapheme/docs/ using the exact DOC_NAV structure.
+
+struct LinkItem {
+  label: String
+  href: String
+}
+
+struct DocNavItem {
+  slug: String
+  title: String
+  href: String
+}
+
+const FONT_SANS = "IBM Plex Sans"
+const FONT_MONO = "IBM Plex Mono"
+
+theme SiteTheme {
+  paper: "#f5f2ea"
+  paper_deep: "#ede9de"
+  ink: "#1f3528"
+  ink_muted: "#4f6656"
+  ink_faint: "#6d8274"
+  sage: "#2f6f4a"
+  sage_deep: "#1f4f35"
+  sage_tint: "#2f6f4a12"
+  line: "#1f352824"
+  on_ink: "#f5f2ea"
+  dark {
+    paper: "#141a16"
+    paper_deep: "#19211c"
+    ink: "#ece8df"
+    ink_muted: "#b7c4b8"
+    ink_faint: "#8e9a91"
+    sage: "#7fc99b"
+    sage_deep: "#a8d5b3"
+    sage_tint: "#7fc99b18"
+    line: "#ece8df2e"
+    on_ink: "#141a16"
+  }
+}
+
+style NavLink {
+  size: 0.88rem
+  weight: medium
+  color: SiteTheme.ink_muted
+  decoration: none
+  hover { color: SiteTheme.ink }
+}
+
+style PagerCard {
+  width: fill
+  padding: { x: 1rem, y: 0.8rem }
+  radius: 2
+  border: { width: 1, color: SiteTheme.line }
+  decoration: none
+  hover { border: { width: 1, color: SiteTheme.sage } }
+}
+
+state DocsPage {
+  menu_open: Bool = false
+  docs_open: Bool = false
+  current_slug: String = "why-grapheme" // @DOC_SLUG
+  doc_section: String = "Start" // @DOC_SECTION
+  doc_title: String = "Why Grapheme" // @DOC_TITLE
+  prev_title: String = "" // @DOC_PREV_TITLE
+  prev_href: String = "" // @DOC_PREV_HREF
+  next_title: String = "Quickstart" // @DOC_NEXT_TITLE
+  next_href: String = "/docs/quickstart" // @DOC_NEXT_HREF
+  edit_href: String = "https://github.com/EntasisLabs/grapheme/blob/main/docs/why-grapheme.md" // @DOC_EDIT_HREF
+  nav_start: [DocNavItem] = [
+    { slug: "why-grapheme", title: "Why Grapheme", href: "/docs/why-grapheme" },
+    { slug: "quickstart", title: "Quickstart", href: "/docs/quickstart" },
+    { slug: "hero-workflow", title: "Hero workflow", href: "/docs/hero-workflow" }
+  ]
+  nav_language: [DocNavItem] = [
+    { slug: "language-tour", title: "Language tour", href: "/docs/language-tour" },
+    { slug: "capabilities", title: "Capabilities & packages", href: "/docs/capabilities" },
+    { slug: "playbooks", title: "Playbooks", href: "/docs/playbooks" },
+    { slug: "faq", title: "FAQ", href: "/docs/faq" }
+  ]
+  nav_learn: [DocNavItem] = [
+    { slug: "tutorials", title: "Tutorials", href: "/docs/tutorials" },
+    { slug: "tutorials/01-first-value", title: "01 · First value", href: "/docs/tutorials/01-first-value" },
+    { slug: "tutorials/02-language-core", title: "02 · Language core", href: "/docs/tutorials/02-language-core" },
+    { slug: "tutorials/03-control-flow-and-state", title: "03 · Control flow", href: "/docs/tutorials/03-control-flow-and-state" },
+    { slug: "tutorials/04-integrations-and-policy", title: "04 · Integrations", href: "/docs/tutorials/04-integrations-and-policy" },
+    { slug: "tutorials/05-debugging-and-operations", title: "05 · Debugging", href: "/docs/tutorials/05-debugging-and-operations" },
+    { slug: "tutorials/06-realworld-scenarios", title: "06 · Real-world", href: "/docs/tutorials/06-realworld-scenarios" },
+    { slug: "tutorials/07-adoption-playbook", title: "07 · Adoption", href: "/docs/tutorials/07-adoption-playbook" },
+    { slug: "tutorials/08-weekly-kpi-build-along", title: "08 · Weekly KPI", href: "/docs/tutorials/08-weekly-kpi-build-along" },
+    { slug: "tutorials/09-support-triage-build-along", title: "09 · Support triage", href: "/docs/tutorials/09-support-triage-build-along" },
+    { slug: "tutorials/10-invoice-intake-build-along", title: "10 · Invoice intake", href: "/docs/tutorials/10-invoice-intake-build-along" }
+  ]
+  nav_ref: [LinkItem] = [
+    { label: "Playground", href: "/playground" },
+    { label: "Internals", href: "https://github.com/EntasisLabs/grapheme/tree/main/docs/internal" },
+    { label: "Changelog", href: "https://github.com/EntasisLabs/grapheme/blob/main/CHANGELOG.md" }
+  ]
+  nav: [LinkItem] = [
+    { label: "Docs", href: "/docs/why-grapheme" },
+    { label: "Tutorials", href: "/docs/tutorials" },
+    { label: "Playground", href: "/playground" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+  learn: [LinkItem] = [
+    { label: "Why Grapheme", href: "/docs/why-grapheme" },
+    { label: "Quickstart", href: "/docs/quickstart" },
+    { label: "Language tour", href: "/docs/language-tour" },
+    { label: "Capabilities", href: "/docs/capabilities" },
+    { label: "Tutorials", href: "/docs/tutorials" }
+  ]
+  tools: [LinkItem] = [
+    { label: "Playground", href: "/playground" },
+    { label: "Releases", href: "https://github.com/EntasisLabs/grapheme/releases" },
+    { label: "VS Code", href: "https://github.com/EntasisLabs/grapheme/tree/main/extensions/grapheme-vscode" },
+    { label: "Changelog", href: "https://github.com/EntasisLabs/grapheme/blob/main/CHANGELOG.md" }
+  ]
+  design: [LinkItem] = [
+    { label: "grapheme-ui", href: "https://github.com/EntasisLabs/grapheme-ui" },
+    { label: "RFCs", href: "https://github.com/EntasisLabs/grapheme/tree/main/docs/internal/rfc" },
+    { label: "Architecture", href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/internal/architecture.md" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+}
+
+mutation ToggleMenu on DocsPage {
+  apply { menu_open: !$menu_open }
+}
+
+mutation ToggleDocsNav on DocsPage {
+  apply { docs_open: !$docs_open }
+}
+
+view LinkList(heading: String, items: [LinkItem]) {
+  col: Column {
+    style { width: fill, gap: 0.3rem, align: stretch }
+    title: Text(content: heading, role: "overline") {
+      style {
+        size: 0.72rem
+        weight: medium
+        color: SiteTheme.ink_muted
+        letter_spacing: 0.06
+        transform: uppercase
+        margin: { bottom: 0.2rem }
+      }
+    }
+    for item in items key item.label {
+      Link(label: item.label, href: item.href) {
+        style NavLink
+        style { size: 0.9rem, weight: regular }
+      }
+    }
+  }
+}
+
+view DocNavSection(heading: String, items: [DocNavItem], active: String) {
+  group: Column {
+    style { width: fill, align: stretch, gap: 0.15rem, margin: { top: 0.9rem } }
+    label: Text(content: heading, role: "overline") {
+      style {
+        size: 0.72rem
+        weight: medium
+        color: SiteTheme.ink_muted
+        letter_spacing: 0.06
+        transform: uppercase
+        margin: { bottom: 0.25rem }
+      }
+    }
+    for item in items key item.slug {
+      Link(label: item.title, href: item.href) {
+        style {
+          size: 0.92rem
+          weight: if item.slug == active then semibold else regular
+          color: if item.slug == active then SiteTheme.ink else SiteTheme.ink_muted
+          decoration: none
+          padding: { y: 0.32rem, x: 0.75rem }
+          fill: if item.slug == active then SiteTheme.sage_tint else SiteTheme.paper
+          radius: 2
+          hover { color: SiteTheme.ink }
+        }
+      }
+    }
+  }
+}
+
+view SiteNav on DocsPage {
+  header: Column {
+    style { width: fill, align: stretch, fill: SiteTheme.paper, position: sticky, top: 0 }
+    inner: Row {
+      style {
+        width: fill
+        height: 3.5rem
+        align: center
+        justify: space_between
+        gap: 1rem
+        padding: { x: clamp(1rem, 4vw, 3rem) }
+        max: { width: 76rem }
+        margin: { x: auto }
+      }
+      brand: Link(href: "/", label: "grapheme home") {
+        style { decoration: none }
+        row: Row {
+          style { gap: 0.55rem, align: center }
+          mark: Stack {
+            style {
+              width: 1.5rem
+              height: 1.5rem
+              fill: SiteTheme.ink
+              radius: 2
+              align: center
+              justify: center
+            }
+            sigil: Text(content: "|>", role: "code") {
+              style {
+                font: FONT_MONO
+                size: 0.7rem
+                weight: semibold
+                color: SiteTheme.on_ink
+                line_height: 1
+              }
+            }
+          }
+          name: Text(content: "grapheme", role: "label") {
+            style {
+              font: FONT_SANS
+              size: 1rem
+              weight: semibold
+              letter_spacing: -0.01
+              color: SiteTheme.ink
+            }
+          }
+        }
+      }
+      menu: Button(label: if menu_open then "Close" else "Menu", variant: "quiet") {
+        on click: ToggleMenu
+        style {
+          visible: false
+          below(720) { visible: true }
+          min: { height: 2.25rem }
+          padding: { x: 0.8rem, y: 0.35rem }
+          radius: 2
+          border: { width: 1, color: SiteTheme.line }
+          color: SiteTheme.ink
+          size: 1rem
+          weight: medium
+        }
+      }
+      nav: Row {
+        style {
+          gap: 1.5rem
+          align: center
+          below(720) { visible: false }
+        }
+        for item in nav key item.label {
+          Link(label: item.label, href: item.href) {
+            style NavLink
+            style {
+              color: if item.label == "Docs" then SiteTheme.ink else SiteTheme.ink_muted
+            }
+          }
+        }
+      }
+    }
+    if menu_open {
+      drawer: Column {
+        style {
+          visible: false
+          below(720) { visible: true }
+          width: fill
+          align: stretch
+          padding: { top: 0.25rem, bottom: 0.75rem, x: 1.25rem }
+          fill: SiteTheme.paper
+        }
+        for item in nav key item.label {
+          Link(label: item.label, href: item.href) {
+            style {
+              size: 1rem
+              weight: medium
+              color: SiteTheme.ink
+              decoration: none
+              padding: { y: 0.8rem }
+            }
+          }
+        }
+      }
+    }
+    rule: Divider { style { margin: { y: 0 } } }
+  }
+}
+
+view SiteFoot on DocsPage {
+  footer: Column {
+    style {
+      width: fill
+      max: { width: 76rem }
+      margin: { x: auto }
+      align: stretch
+      fill: SiteTheme.paper
+      padding: { bottom: 2rem, x: clamp(1rem, 4vw, 3rem) }
+      below(600) { padding: { bottom: 1.75rem, x: clamp(1rem, 4vw, 3rem) } }
+      gap: 2rem
+    }
+    rule: Divider { style { margin: { y: 0 } } }
+    cols: Grid(columns: [1.4, 1, 1, 1]) {
+      style {
+        width: fill
+        padding: { top: 0.5rem }
+        gap: 2rem
+        align: start
+        below(800) { columns: [1, 1] }
+        below(600) { columns: [1], gap: 1.25rem, padding: { top: 0 } }
+      }
+      brand: Column {
+        style { width: fill, gap: 0.5rem, align: stretch }
+        name: Text(content: "grapheme", role: "label") {
+          style { font: FONT_SANS, size: 1rem, weight: semibold, letter_spacing: -0.01, color: SiteTheme.ink }
+        }
+        blurb: Text(content: "Governed workflows, reactive UI, and mounted capabilities. Apache-2.0. Entasis Labs.", role: "reading") {
+          style { size: 0.9rem, color: SiteTheme.ink_muted, max: { width: 24rem } }
+        }
+      }
+      learn_col: LinkList(heading: "Learn", items: learn)
+      tools_col: LinkList(heading: "Use", items: tools)
+      design_col: LinkList(heading: "Design", items: design)
+    }
+    fine: Text(content: "v0.14 · written in Grapheme; the playground runs grapheme-wasm in your browser.", role: "caption") {
+      style { size: 0.78rem, color: SiteTheme.ink_muted, opacity: 0.8 }
+    }
+  }
+}
+
+view DocsBody on DocsPage {
+  main: Column {
+    style {
+      width: fill
+      max: { width: 76rem }
+      min: { height: 100vh - 3.5rem - 5rem }
+      margin: { x: auto }
+      align: stretch
+      padding: { x: clamp(1rem, 4vw, 3rem), top: 1.5rem, bottom: 3rem }
+      below(860) { padding: { x: 0, top: 0, bottom: 2rem } }
+    }
+    docs_bar: Row {
+      style {
+        visible: false
+        below(860) { visible: true }
+        width: fill
+        align: center
+        justify: space_between
+        gap: 1rem
+        padding: { x: 1.25rem, y: 0.65rem }
+        fill: SiteTheme.paper
+        border: { width: 1, color: SiteTheme.line }
+      }
+      crumb: Row {
+        style { gap: 0.6rem, align: center }
+        crumb_section: Text(content: doc_section, role: "overline") {
+          style { size: 0.72rem, weight: medium, letter_spacing: 0.06, transform: uppercase, color: SiteTheme.ink_muted }
+        }
+        crumb_title: Text(content: doc_title, role: "label") {
+          style { size: 0.92rem, weight: semibold, color: SiteTheme.ink }
+        }
+      }
+      contents_btn: Button(label: if docs_open then "Close" else "Contents", variant: "quiet") {
+        on click: ToggleDocsNav
+        style {
+          padding: { x: 0.65rem, y: 0.3rem }
+          radius: 2
+          border: { width: 1, color: SiteTheme.line }
+          fill: SiteTheme.paper
+          color: SiteTheme.sage
+          size: 0.85rem
+          weight: medium
+        }
+      }
+    }
+    if docs_open {
+      docs_drawer: Column {
+        style {
+          visible: false
+          below(860) { visible: true }
+          width: fill
+          align: stretch
+          padding: { x: 1.25rem, top: 0.25rem, bottom: 1.25rem }
+          fill: SiteTheme.paper
+          border: { width: 1, color: SiteTheme.line }
+        }
+        sec_start: DocNavSection(heading: "Start", items: nav_start, active: current_slug)
+        sec_lang: DocNavSection(heading: "Language", items: nav_language, active: current_slug)
+        sec_learn: DocNavSection(heading: "Learn", items: nav_learn, active: current_slug)
+        sec_ref: LinkList(heading: "Reference", items: nav_ref)
+      }
+    }
+    shell: Grid(columns: [1, 3.2]) {
+      style {
+        width: fill
+        gap: 3rem
+        align: start
+        below(860) { columns: [1], gap: 0 }
+      }
+      sidebar: Column(label: "Documentation navigation") {
+        style {
+          width: fill
+          align: stretch
+          position: sticky
+          top: 4.5rem
+          below(860) { visible: false }
+        }
+        aside_title: Link(label: "Docs", href: "/docs/why-grapheme") {
+          style { size: 1rem, weight: semibold, color: SiteTheme.ink, decoration: none }
+        }
+        sec_start: DocNavSection(heading: "Start", items: nav_start, active: current_slug)
+        sec_lang: DocNavSection(heading: "Language", items: nav_language, active: current_slug)
+        sec_learn: DocNavSection(heading: "Learn", items: nav_learn, active: current_slug)
+        sec_ref: Column {
+          style { width: fill, align: stretch, margin: { top: 0.9rem } }
+          links: LinkList(heading: "Reference", items: nav_ref)
+        }
+      }
+      article: Column {
+        style {
+          width: fill
+          max: { width: 46rem }
+          align: stretch
+          gap: 1.25rem
+          below(860) { padding: { x: 1.25rem, top: 1.25rem } }
+        }
+        doc_head: Column {
+          style { width: fill, align: stretch, gap: 0.35rem, padding: { bottom: 1rem } }
+          eyebrow: Text(content: doc_section, role: "overline") {
+            style {
+              size: 0.74rem
+              weight: medium
+              color: SiteTheme.ink_muted
+              letter_spacing: 0.06
+              transform: uppercase
+              below(860) { visible: false }
+            }
+          }
+          heading: Text(content: doc_title, role: "title") {
+            style {
+              font: FONT_SANS
+              size: clamp(1.6rem, 3vw, 2.2rem)
+              weight: semibold
+              line_height: 1.18
+              letter_spacing: -0.02
+              color: SiteTheme.ink
+            }
+          }
+        }
+        head_rule: Divider { style { margin: { y: 0 } } }
+        prose: Markdown(
+          content: "Grapheme compiles `.gr` programs to a verified artifact and executes them step by step." // @DOC_BODY
+        ) {
+          style {
+            width: fill
+            color: SiteTheme.ink_muted
+            size: 1rem
+            line_height: 1.65
+          }
+        }
+        foot_rule: Divider { style { margin: { top: 1.5rem, bottom: 0 } } }
+        pager: Grid(columns: [1, 1]) {
+          style {
+            width: fill
+            gap: 0.75rem
+            below(600) { columns: [1] }
+          }
+          prev_slot: Column {
+            style { width: fill, align: stretch }
+            if prev_href != "" {
+              prev: Link(href: prev_href, label: "Previous: " + prev_title) {
+                style PagerCard
+                inner: Column {
+                  style { width: fill, gap: 0.15rem, align: start }
+                  k: Text(content: "Previous", role: "overline") {
+                    style { size: 0.7rem, weight: medium, letter_spacing: 0.06, transform: uppercase, color: SiteTheme.ink_muted }
+                  }
+                  v: Text(content: prev_title, role: "label") {
+                    style { size: 0.95rem, weight: semibold, color: SiteTheme.ink }
+                  }
+                }
+              }
+            }
+          }
+          next_slot: Column {
+            style { width: fill, align: stretch }
+            if next_href != "" {
+              next: Link(href: next_href, label: "Next: " + next_title) {
+                style PagerCard
+                inner: Column {
+                  style { width: fill, gap: 0.15rem, align: end }
+                  k: Text(content: "Next", role: "overline") {
+                    style { size: 0.7rem, weight: medium, letter_spacing: 0.06, transform: uppercase, color: SiteTheme.ink_muted }
+                  }
+                  v: Text(content: next_title, role: "label") {
+                    style { size: 0.95rem, weight: semibold, color: SiteTheme.ink }
+                  }
+                }
+              }
+            }
+          }
+        }
+        edit: Link(label: "Edit this page on GitHub", href: edit_href) {
+          style { size: 0.85rem, color: SiteTheme.ink_muted, decoration: none, hover { color: SiteTheme.sage } }
+        }
+      }
+    }
+  }
+}
+
+view DocsView on DocsPage {
+  page: Scroll {
+    style { width: fill }
+    shell: Column {
+      style { width: fill, align: center, fill: SiteTheme.paper }
+      header: SiteNav
+      body: DocsBody
+      footer: SiteFoot
+    }
+  }
+}
+
+glyph DocsApp on DocsPage theme SiteTheme {
+  expose ToggleMenu, ToggleDocsNav
+  DocsView
+}

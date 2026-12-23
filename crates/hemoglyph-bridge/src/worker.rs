@@ -11,7 +11,9 @@ use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
 use crate::DEFAULT_CATALOG_JSON;
+use crate::browser::{DesktopBrowserState, dispatch_browser_call, register_browser_module};
 use crate::error::{HemoDiagnosticReport, HemoStatus};
+use crate::expand::expand_views;
 use crate::theme::ThemeBook;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -28,6 +30,8 @@ pub struct SessionConfig {
     pub max_steps: Option<u64>,
     #[serde(default)]
     pub max_time_ms: Option<u64>,
+    #[serde(default)]
+    pub location: Option<String>,
 }
 
 /// Immutable, thread-safe snapshot frame shared across FFI handles.
@@ -377,17 +381,20 @@ pub fn build_engine(
         .unwrap_or_else(|| PathBuf::from("."));
 
     let guard = PolicyGuard::from_grants(&project_root, &config.grants);
+    let browser_state = DesktopBrowserState::with_route(config.location.as_deref());
     let mut builder = GraphemeEngine::builder()
         .element_catalog(catalog)
         .map_err(|e| HemoDiagnosticReport::from_sdk_error(&e))?
-        .with_policy_guard(guard);
+        .with_policy_guard(guard)
+        .configure_module_registry(register_browser_module)
+        .with_capability_interceptor(move |call| dispatch_browser_call(&browser_state, call));
 
     let fuel = FuelBudget {
         max_steps: config.max_steps.or(Some(1_000_000)),
         timeout: config
             .max_time_ms
             .map(Duration::from_millis)
-            .or(Some(Duration::from_secs(2))),
+            .or(Some(Duration::from_secs(5))),
     };
     builder = builder.with_fuel(fuel);
 
@@ -438,6 +445,16 @@ fn glyph_theme_name(
         .and_then(|g| g.theme.clone())
 }
 
+fn prepare_expanded_artifact(artifact: &mut grapheme_artifact::ArtifactEnvelope) {
+    expand_views(&mut artifact.payload.mir);
+    if let Ok(rebuilt) = grapheme_artifact::build_artifact_from_mir(
+        &artifact.payload.mir,
+        Some(&artifact.entrypoint),
+    ) {
+        artifact.integrity_hash = rebuilt.integrity_hash;
+    }
+}
+
 fn run_worker_loop(
     source: String,
     config: SessionConfig,
@@ -454,13 +471,14 @@ fn run_worker_loop(
         }
     };
 
-    let artifact = match engine.compile_artifact(&source) {
+    let mut artifact = match engine.compile_artifact(&source) {
         Ok(art) => art,
         Err(err) => {
             let _ = init_tx.send(Err(HemoDiagnosticReport::from_sdk_error(&err)));
             return;
         }
     };
+    prepare_expanded_artifact(&mut artifact);
 
     let mut themes = Arc::new(ThemeBook::from_mir(&artifact.payload.mir));
     let mut active_artifact = artifact.clone();
@@ -476,7 +494,7 @@ fn run_worker_loop(
     // Zero-JSON hot path: never allocate JSON View IR unless explicitly requested.
     session.set_export_ir(false);
 
-    let initial_snap = match session.mount(config.glyph.as_deref()) {
+    let mut initial_snap = match session.mount(config.glyph.as_deref()) {
         Ok(snap) => snap,
         Err(err) => {
             let _ = init_tx.send(Err(HemoDiagnosticReport::from_sdk_error(&err)));
@@ -485,6 +503,26 @@ fn run_worker_loop(
     };
 
     let mut active_glyph = initial_snap.glyph.clone();
+    let exposes_init = active_artifact
+        .payload
+        .mir
+        .ui_glyphs
+        .iter()
+        .find(|g| g.name == active_glyph)
+        .is_some_and(|g| g.expose.iter().any(|name| name == "Init"));
+    if exposes_init {
+        match session.invoke("Init", None) {
+            Ok(_) => {
+                if let Ok(updated) = session.app_snapshot() {
+                    initial_snap = updated;
+                }
+            }
+            Err(e) => {
+                eprintln!("hemoglyph: Init task failed: {e}");
+            }
+        }
+    }
+
     let mut active_theme_name = glyph_theme_name(&active_artifact, &active_glyph);
     let initial_frame = Arc::new(EvaluatedFrame {
         snapshot: initial_snap,
@@ -724,7 +762,7 @@ fn perform_reload(
     active_theme_name_ref: &Arc<Mutex<Option<String>>>,
 ) -> Result<Arc<EvaluatedFrame>, (HemoStatus, HemoDiagnosticReport)> {
     let checkpoint = session.checkpoint();
-    let new_artifact = match engine.compile_artifact(source) {
+    let mut new_artifact = match engine.compile_artifact(source) {
         Ok(art) => art,
         Err(e) => {
             let (status, mut report) = HemoDiagnosticReport::from_sdk_error(&e);
@@ -735,6 +773,7 @@ fn perform_reload(
             return Err((status, report));
         }
     };
+    prepare_expanded_artifact(&mut new_artifact);
 
     let new_themes = Arc::new(ThemeBook::from_mir(&new_artifact.payload.mir));
 

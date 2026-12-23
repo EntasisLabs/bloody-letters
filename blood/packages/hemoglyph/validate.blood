@@ -12,11 +12,24 @@ priv fn is_supported_prop(kind: ElementKind, prop_name: str) -> bool {
         .Row => prop_name == "gap" || prop_name == "label"
         .Stack => prop_name == "label"
         .Grid => prop_name == "columns" || prop_name == "gap" || prop_name == "label"
+        .Scroll => prop_name == "label"
+        .Divider => prop_name == "label"
         .Text => prop_name == "content" || prop_name == "role"
         .Button => prop_name == "label" || prop_name == "variant" || prop_name == "enabled"
+        .Link => prop_name == "label" || prop_name == "href"
         .TextField => prop_name == "value" || prop_name == "placeholder" || prop_name == "label" || prop_name == "enabled"
+        .CodeEditor => prop_name == "value" || prop_name == "language" || prop_name == "placeholder" || prop_name == "label"
+        .CodeBlock => prop_name == "code" || prop_name == "title" || prop_name == "language"
+        .Markdown => prop_name == "content"
         .Spacer => prop_name == "size"
         .Unknown => false
+    }
+}
+
+priv fn is_text_like(val: PropVal) -> bool {
+    match val {
+        .Str { .. } | .Int { .. } | .Float { .. } | .Bool { .. } | .Unit => true
+        _ => false
     }
 }
 
@@ -34,7 +47,7 @@ priv fn prop_type_matches(kind: ElementKind, prop_name: str, val: PropVal) -> bo
             }
             false
         }
-        .Stack => {
+        .Stack | .Scroll | .Divider => {
             if prop_name == "label" {
                 return match val { .Str { .. } => true, _ => false }
             }
@@ -54,7 +67,7 @@ priv fn prop_type_matches(kind: ElementKind, prop_name: str, val: PropVal) -> bo
         }
         .Text => {
             if prop_name == "content" {
-                return match val { .Str { .. } | .Int { .. } | .Float { .. } | .Bool { .. } | .Unit => true, _ => false }
+                return is_text_like(val)
             }
             if prop_name == "role" {
                 return match val { .Str { .. } => true, _ => false }
@@ -63,6 +76,24 @@ priv fn prop_type_matches(kind: ElementKind, prop_name: str, val: PropVal) -> bo
         }
         .Button => {
             if prop_name == "label" || prop_name == "variant" {
+                return is_text_like(val)
+            }
+            if prop_name == "enabled" {
+                return match val { .Bool { .. } => true, _ => false }
+            }
+            false
+        }
+        .Link => {
+            if prop_name == "label" || prop_name == "href" {
+                return is_text_like(val)
+            }
+            false
+        }
+        .TextField => {
+            if prop_name == "value" {
+                return is_text_like(val)
+            }
+            if prop_name == "placeholder" || prop_name == "label" {
                 return match val { .Str { .. } => true, _ => false }
             }
             if prop_name == "enabled" {
@@ -70,15 +101,27 @@ priv fn prop_type_matches(kind: ElementKind, prop_name: str, val: PropVal) -> bo
             }
             false
         }
-        .TextField => {
+        .CodeEditor => {
             if prop_name == "value" {
-                return match val { .Str { .. } | .Int { .. } | .Float { .. } | .Bool { .. } | .Unit => true, _ => false }
+                return is_text_like(val)
             }
-            if prop_name == "placeholder" || prop_name == "label" {
+            if prop_name == "language" || prop_name == "placeholder" || prop_name == "label" {
                 return match val { .Str { .. } => true, _ => false }
             }
-            if prop_name == "enabled" {
-                return match val { .Bool { .. } => true, _ => false }
+            false
+        }
+        .CodeBlock => {
+            if prop_name == "code" {
+                return is_text_like(val)
+            }
+            if prop_name == "title" || prop_name == "language" {
+                return match val { .Str { .. } => true, _ => false }
+            }
+            false
+        }
+        .Markdown => {
+            if prop_name == "content" {
+                return is_text_like(val)
             }
             false
         }
@@ -95,7 +138,7 @@ priv fn prop_type_matches(kind: ElementKind, prop_name: str, val: PropVal) -> bo
 priv fn is_supported_event(kind: ElementKind, event_name: str) -> bool {
     match kind {
         .Button => event_name == "click"
-        .TextField => event_name == "change" || event_name == "submit"
+        .TextField | .CodeEditor => event_name == "change" || event_name == "submit"
         _ => false
     }
 }
@@ -112,7 +155,7 @@ pub fn validate_tree(tree: HemoTree) -> Vec<HemoDiagnostic> {
                 element: node.prim_name.clone()
                 prop: ""
                 message: "unsupported Hemoglyph element '${node.prim_name}' at '${node.key}'"
-                help: "Supported hemoglyph/v1 elements: Column, Row, Stack, Grid, Text, Button, TextField, Spacer."
+                help: "Supported hemoglyph/v1 elements: Column, Row, Stack, Grid, Scroll, Divider, Text, Button, Link, TextField, CodeEditor, CodeBlock, Markdown, Spacer."
             })
             continue
         }
@@ -148,7 +191,7 @@ pub fn validate_tree(tree: HemoTree) -> Vec<HemoDiagnostic> {
                     element: node.prim_name.clone()
                     prop: ev.event.clone()
                     message: "unsupported event '${ev.event}' on ${node.prim_name} at '${node.key}'"
-                    help: "Button supports 'click'; TextField supports 'change' and 'submit'."
+                    help: "Button supports 'click'; TextField and CodeEditor support 'change' and 'submit'."
                 })
             }
         }

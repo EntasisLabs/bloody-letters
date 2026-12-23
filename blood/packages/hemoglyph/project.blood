@@ -2,7 +2,9 @@
 ///
 /// Projects a normalized `HemoTree` onto Blood's retained GPU UI toolkit (`pkg/ui`)
 /// while preserving stable node identity (`node.key`), keyed child ordering,
-/// theme-aware styling, interactive controls, and dev-mode diagnostic overlays.
+/// theme-aware styling, interactive controls, rich site content (`Scroll`,
+/// `Divider`, `Link`, `CodeBlock`, `Markdown`, `CodeEditor`), and dev-mode
+/// diagnostic overlays.
 namespace hemoglyph
 
 priv fn map_size(spec: SizeSpec, fallback: ui.Sizing) -> ui.Sizing {
@@ -27,7 +29,8 @@ priv fn map_justify(code: u32) -> ui.Justify {
     ui.Justify.Start
 }
 
-priv fn map_face(weight: u32) -> u8 {
+priv fn map_face(weight: u32, is_mono: bool) -> u8 {
+    if is_mono { return ui.FACE_MONO }
     if weight >= 700 { return ui.FACE_BOLD }
     if weight >= 600 { return ui.FACE_SEMIBOLD }
     if weight >= 500 { return ui.FACE_MEDIUM }
@@ -61,6 +64,9 @@ priv fn build_ui_style(base: ui.Style, spec: StyleSpec, has_spec: bool) -> ui.St
     if spec.has_color {
         s.color = .Some(rgba_to_ui_color(spec.color_rgba))
     }
+    if spec.has_hover_color {
+        s.hover_color = .Some(rgba_to_ui_color(spec.hover_color_rgba))
+    }
     if spec.has_radius {
         s.radius = spec.radius
     }
@@ -70,12 +76,21 @@ priv fn build_ui_style(base: ui.Style, spec: StyleSpec, has_spec: bool) -> ui.St
             s.border = .Some(rgba_to_ui_color(spec.border_rgba))
         }
     }
+    if spec.has_hover_border && spec.hover_border_rgba != 0 {
+        s.hover_border = .Some(rgba_to_ui_color(spec.hover_border_rgba))
+    }
     if spec.has_opacity {
         s.opacity = spec.opacity
     }
-    if spec.has_font_size || spec.has_font_weight {
+    if spec.has_font_size || spec.has_font_weight || spec.is_mono {
         let sz = if spec.has_font_size { spec.font_size } else { s.font.size_pt }
-        let fc = if spec.has_font_weight { map_face(spec.font_weight) } else { s.font.face }
+        let fc = if spec.is_mono {
+            ui.FACE_MONO
+        } else if spec.has_font_weight {
+            map_face(spec.font_weight, false)
+        } else {
+            s.font.face
+        }
         s.font = ui.Font.sized(sz, fc)
     }
     s
@@ -190,6 +205,237 @@ priv fn button_variant_style(variant: str, enabled: bool, dark_mode: bool, t: ui
     base
 }
 
+priv fn format_line_num(n: u64) -> str {
+    if n < 10 { "0${n}" } else { "${n}" }
+}
+
+priv fn project_code_block(key: str, title: str, language: str, code: str, node: HemoNode, dark_mode: bool, mut v: ui.View<HemoMsg>) {
+    let panel_bg = ui.Color.srgb(23, 22, 20, 1.0)
+    let header_bg = ui.Color.srgb(30, 29, 26, 1.0)
+    let border_col = ui.Color.srgb(44, 42, 39, 1.0)
+    let code_ink = ui.Color.srgb(236, 232, 223, 1.0)
+    let meta_ink = ui.Color.srgb(142, 154, 145, 1.0)
+    let _ = dark_mode
+
+    let base_card = ui.Style {
+        bg: .Some(panel_bg)
+        border_w: 1.0
+        border: .Some(border_col)
+        radius: 3.0
+    }
+    let card_st = v.style(build_ui_style(base_card, node.style, node.has_style))
+    let card_box = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, card_st)
+    v.col(key, card_box) { mut v =>
+        if !title.is_empty() || !language.is_empty() {
+            let hdr_st = v.style(ui.Style {
+                bg: .Some(header_bg)
+                pad: ui.Insets.xy(14.0, 8.0)
+                border_w: 1.0
+                border: .Some(border_col)
+            })
+            let lbl_st = v.style(ui.Style {
+                color: .Some(meta_ink)
+                font: ui.Font.sized(11.5, ui.FACE_MONO)
+            })
+            v.row("${key}__hdr", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, justify: ui.Justify.SpaceBetween, align: ui.Align.Center, style: hdr_st }) { mut v =>
+                v.text("${key}__title", if title.is_empty() { language } else { title }, lbl_st)
+                if !title.is_empty() && !language.is_empty() {
+                    v.text("${key}__lang", language, lbl_st)
+                }
+            }
+        }
+        let body_st = v.style(ui.Style {
+            pad: ui.Insets.xy(14.0, 12.0)
+        })
+        let code_st = v.style(ui.Style {
+            color: .Some(code_ink)
+            font: ui.Font.sized(12.5, ui.FACE_MONO)
+        })
+        v.col("${key}__body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 2.0, style: body_st }) { mut v =>
+            let lines = code.split("\n")
+            let idx: u64 = 0
+            for ln in lines {
+                let display = if ln.is_empty() { " " } else { ln }
+                v.text("${key}__ln_${idx}", display, code_st)
+                idx += 1
+            }
+        }
+    }
+}
+
+priv fn join_strs(items: Vec<str>, sep: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..items.len() {
+        if i > 0 { b.push_str(sep) }
+        b.push_str(items[i])
+    }
+    try { b.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn project_markdown(key: str, content: str, node: HemoNode, dark_mode: bool, t: ui.Theme, mut v: ui.View<HemoMsg>) {
+    let body_color = if node.has_style && node.style.has_color {
+        rgba_to_ui_color(node.style.color_rgba)
+    } else {
+        t.text
+    }
+    let body_size = if node.has_style && node.style.has_font_size {
+        node.style.font_size
+    } else {
+        15.0
+    }
+    let heading_color = if dark_mode { ui.Color.srgb(236, 232, 223, 1.0) } else { ui.Color.srgb(31, 53, 40, 1.0) }
+    let line_col = if dark_mode { ui.Color.srgb(236, 232, 223, 0.18) } else { ui.Color.srgb(31, 53, 40, 0.14) }
+    let quote_bg = if dark_mode { ui.Color.srgb(25, 33, 28, 1.0) } else { ui.Color.srgb(237, 233, 222, 1.0) }
+    let code_bg = ui.Color.srgb(23, 22, 20, 1.0)
+    let code_fg = ui.Color.srgb(236, 232, 223, 1.0)
+
+    let h1_st = v.style(ui.Style { color: .Some(heading_color), font: ui.Font.sized(22.0, ui.FACE_BOLD), pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 2.0 } })
+    let h2_st = v.style(ui.Style { color: .Some(heading_color), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD), pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 2.0 } })
+    let h3_st = v.style(ui.Style { color: .Some(heading_color), font: ui.Font.sized(15.5, ui.FACE_SEMIBOLD), pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } })
+    let para_st = v.style(ui.Style { color: .Some(body_color), font: ui.Font.sized(body_size, ui.FACE_REGULAR) })
+    let quote_box_st = v.style(ui.Style { bg: .Some(quote_bg), border_w: 1.0, border: .Some(line_col), radius: 2.0, pad: ui.Insets.xy(12.0, 8.0) })
+    let code_box_st = v.style(ui.Style { bg: .Some(code_bg), radius: 3.0, pad: ui.Insets.xy(12.0, 10.0) })
+    let code_line_st = v.style(ui.Style { color: .Some(code_fg), font: ui.Font.sized(12.5, ui.FACE_MONO) })
+    let hr_st = v.style(ui.Style { bg: .Some(line_col) })
+
+    let root_box = build_box(node, 10.0, ui.Sizing.Fill, ui.Sizing.Hug, ui.StyleId.none())
+    v.col(key, root_box) { mut v =>
+        let lines = content.split("\n")
+        let in_code = false
+        let code_buf: Vec<str> = []
+        let para_buf: Vec<str> = []
+        let block_idx: u64 = 0
+
+        for raw_line in lines {
+            let trimmed = raw_line.trim()
+            if trimmed.starts_with("```") {
+                if !para_buf.is_empty() {
+                    let ptext = join_strs(para_buf, " ")
+                    v.text("${key}__p_${block_idx}", ptext, para_st)
+                    block_idx += 1
+                    para_buf = []
+                }
+                if in_code {
+                    let b_key = "${key}__code_${block_idx}"
+                    v.col(b_key, ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 2.0, style: code_box_st }) { mut v =>
+                        let ci: u64 = 0
+                        for cl in code_buf {
+                            v.text("${b_key}_${ci}", if cl.is_empty() { " " } else { cl }, code_line_st)
+                            ci += 1
+                        }
+                    }
+                    block_idx += 1
+                    code_buf = []
+                    in_code = false
+                } else {
+                    in_code = true
+                }
+                continue
+            }
+            if in_code {
+                code_buf.push(raw_line.clone())
+                continue
+            }
+            if trimmed.is_empty() {
+                if !para_buf.is_empty() {
+                    let ptext = join_strs(para_buf, " ")
+                    v.text("${key}__p_${block_idx}", ptext, para_st)
+                    block_idx += 1
+                    para_buf = []
+                }
+                continue
+            }
+            if trimmed == "---" || trimmed == "***" {
+                if !para_buf.is_empty() {
+                    let ptext = join_strs(para_buf, " ")
+                    v.text("${key}__p_${block_idx}", ptext, para_st)
+                    block_idx += 1
+                    para_buf = []
+                }
+                v.rect("${key}__hr_${block_idx}", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 1.0 }, style: hr_st })
+                block_idx += 1
+                continue
+            }
+            if trimmed.starts_with("### ") {
+                if !para_buf.is_empty() {
+                    let ptext = join_strs(para_buf, " ")
+                    v.text("${key}__p_${block_idx}", ptext, para_st)
+                    block_idx += 1
+                    para_buf = []
+                }
+                v.text("${key}__h3_${block_idx}", trimmed[4 .. trimmed.len()].clone(), h3_st)
+                block_idx += 1
+                continue
+            }
+            if trimmed.starts_with("## ") {
+                if !para_buf.is_empty() {
+                    let ptext = join_strs(para_buf, " ")
+                    v.text("${key}__p_${block_idx}", ptext, para_st)
+                    block_idx += 1
+                    para_buf = []
+                }
+                v.text("${key}__h2_${block_idx}", trimmed[3 .. trimmed.len()].clone(), h2_st)
+                block_idx += 1
+                continue
+            }
+            if trimmed.starts_with("# ") {
+                if !para_buf.is_empty() {
+                    let ptext = join_strs(para_buf, " ")
+                    v.text("${key}__p_${block_idx}", ptext, para_st)
+                    block_idx += 1
+                    para_buf = []
+                }
+                v.text("${key}__h1_${block_idx}", trimmed[2 .. trimmed.len()].clone(), h1_st)
+                block_idx += 1
+                continue
+            }
+            if trimmed.starts_with("> ") {
+                if !para_buf.is_empty() {
+                    let ptext = join_strs(para_buf, " ")
+                    v.text("${key}__p_${block_idx}", ptext, para_st)
+                    block_idx += 1
+                    para_buf = []
+                }
+                let qtext = trimmed[2 .. trimmed.len()].clone()
+                v.col("${key}__q_${block_idx}", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, style: quote_box_st }) { mut v =>
+                    v.text("${key}__qt_${block_idx}", qtext, para_st)
+                }
+                block_idx += 1
+                continue
+            }
+            if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+                if !para_buf.is_empty() {
+                    let ptext = join_strs(para_buf, " ")
+                    v.text("${key}__p_${block_idx}", ptext, para_st)
+                    block_idx += 1
+                    para_buf = []
+                }
+                let item_txt = "• ${trimmed[2 .. trimmed.len()]}"
+                v.text("${key}__li_${block_idx}", item_txt, para_st)
+                block_idx += 1
+                continue
+            }
+            para_buf.push(trimmed.clone())
+        }
+
+        if !para_buf.is_empty() {
+            let ptext = join_strs(para_buf, " ")
+            v.text("${key}__p_${block_idx}", ptext, para_st)
+            block_idx += 1
+        }
+        if !code_buf.is_empty() {
+            let b_key = "${key}__code_${block_idx}"
+            v.col(b_key, ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 2.0, style: code_box_st }) { mut v =>
+                let ci: u64 = 0
+                for cl in code_buf {
+                    v.text("${b_key}_${ci}", if cl.is_empty() { " " } else { cl }, code_line_st)
+                    ci += 1
+                }
+            }
+        }
+    }
+}
+
 priv fn project_children(tree: HemoTree, children: Vec<u32>, dark_mode: bool, mut v: ui.View<HemoMsg>) {
     for idx in children {
         project_node(tree, idx, dark_mode, mut v)
@@ -213,15 +459,42 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
         .Column => {
             let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
             let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
-            v.col(key, b) { mut v =>
-                project_children(tree, node.children, dark_mode, mut v)
+            if node.has_style && node.style.margin_x_auto && node.style.has_max_w {
+                v.col("${key}__cx", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, align: ui.Align.Center }) { mut v =>
+                    v.col(key, b) { mut v =>
+                        project_children(tree, node.children, dark_mode, mut v)
+                    }
+                }
+            } else {
+                v.col(key, b) { mut v =>
+                    project_children(tree, node.children, dark_mode, mut v)
+                }
             }
         }
         .Row => {
             let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
             let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
-            v.row(key, b) { mut v =>
-                project_children(tree, node.children, dark_mode, mut v)
+            let is_col = node.has_style && node.style.dir_column
+            if node.has_style && node.style.margin_x_auto && node.style.has_max_w {
+                v.col("${key}__cx", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, align: ui.Align.Center }) { mut v =>
+                    if is_col {
+                        v.col(key, b) { mut v =>
+                            project_children(tree, node.children, dark_mode, mut v)
+                        }
+                    } else {
+                        v.row(key, b) { mut v =>
+                            project_children(tree, node.children, dark_mode, mut v)
+                        }
+                    }
+                }
+            } else if is_col {
+                v.col(key, b) { mut v =>
+                    project_children(tree, node.children, dark_mode, mut v)
+                }
+            } else {
+                v.row(key, b) { mut v =>
+                    project_children(tree, node.children, dark_mode, mut v)
+                }
             }
         }
         .Stack => {
@@ -244,29 +517,104 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
                     tracks.push(ui.GridTrack.fr(n))
                 }
             }
-            v.grid(key, b, tracks) { mut v =>
+            if node.has_style && node.style.margin_x_auto && node.style.has_max_w {
+                v.col("${key}__cx", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, align: ui.Align.Center }) { mut v =>
+                    v.grid(key, b, tracks) { mut v =>
+                        project_children(tree, node.children, dark_mode, mut v)
+                    }
+                }
+            } else {
+                v.grid(key, b, tracks) { mut v =>
+                    project_children(tree, node.children, dark_mode, mut v)
+                }
+            }
+        }
+        .Scroll => {
+            let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
+            let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Fill, st)
+            v.scroll(key, b) { mut v =>
                 project_children(tree, node.children, dark_mode, mut v)
             }
         }
+        .Divider => {
+            let default_line = if dark_mode { ui.Color.srgb(236, 232, 223, 0.18) } else { ui.Color.srgb(31, 53, 40, 0.14) }
+            let base_div = ui.Style { bg: .Some(default_line) }
+            let st = v.style(build_ui_style(base_div, node.style, node.has_style))
+            v.rect(key, ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 1.0 }, style: st })
+        }
         .Text => {
-            let content = node.prop_str("content") ?? ""
+            let raw_content = node.prop_str("content") ?? ""
+            let content = if node.has_style && node.style.transform_upper {
+                std.text.upper(raw_content)
+            } else {
+                move raw_content
+            }
             let role = node.prop_str("role") ?? "reading"
             let base = text_role_style(role, t)
             let st = v.style(build_ui_style(base, node.style, node.has_style))
-            v.text(key, content, st)
+            if node.has_style && node.style.has_max_w {
+                v.col("${key}__mw", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, max_w: node.style.max_w }) { mut v =>
+                    v.text(key, content, st)
+                }
+            } else {
+                v.text(key, content, st)
+            }
         }
         .Button => {
-            let label = node.prop_str("label") ?? "Button"
+            let raw_label = node.prop_str("label") ?? "Button"
+            let label = if node.has_style && node.style.transform_upper {
+                std.text.upper(raw_label)
+            } else {
+                move raw_label
+            }
             let variant = node.prop_str("variant") ?? "secondary"
             let enabled = node.prop_bool("enabled") ?? true
-            let base = button_variant_style(variant, enabled, dark_mode, t)
+            let base = if node.has_style && (node.style.has_fill || node.style.has_padding || node.style.has_border) {
+                ui.Style {
+                    color: .Some(t.text)
+                    font: ui.Font.sized(14.0, ui.FACE_MEDIUM)
+                }
+            } else {
+                button_variant_style(variant, enabled, dark_mode, t)
+            }
             let st = v.style(build_ui_style(base, node.style, node.has_style))
             let action = node.event_action("click") ?? ""
             if enabled && !action.is_empty() {
                 v.button_styled(key, label, st, HemoMsg.Click { action_id: action })
             } else {
-                // Disabled or unbound button still renders with stable identity, without dispatching an action.
                 v.text(key, label, st)
+            }
+        }
+        .Link => {
+            let href = node.prop_str("href") ?? ""
+            if !node.children.is_empty() {
+                let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
+                let b = build_box(node, 0.0, ui.Sizing.Hug, ui.Sizing.Hug, st)
+                v.col(key, b) { mut v =>
+                    if !href.is_empty() {
+                        v.on_click(HemoMsg.Navigate { href: href.clone() })
+                    }
+                    project_children(tree, node.children, dark_mode, mut v)
+                }
+            } else {
+                let raw_label = node.prop_str("label") ?? href
+                let label = if node.has_style && node.style.transform_upper {
+                    std.text.upper(raw_label)
+                } else {
+                    move raw_label
+                }
+                let base = ui.Style {
+                    bg: .None
+                    color: .Some(t.text)
+                    hover_color: .Some(t.accent)
+                    font: ui.Font.sized(14.0, ui.FACE_MEDIUM)
+                }
+                let st = v.style(build_ui_style(base, node.style, node.has_style))
+                if !href.is_empty() {
+                    v.button_styled(key, label, st, HemoMsg.Navigate { href })
+                } else {
+                    v.text(key, label, st)
+                }
             }
         }
         .TextField => {
@@ -294,6 +642,75 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
                 HemoMsg.TextChange { action_id: action_id.clone(), value: move next }
             }
         }
+        .CodeEditor => {
+            let val = node.prop_str("value") ?? ""
+            let label = node.prop_str("label") ?? (node.prop_str("placeholder") ?? "Code")
+            let action_id = node.event_action("change") ?? ""
+            let panel_bg = ui.Color.srgb(23, 22, 20, 1.0)
+            let border_col = ui.Color.srgb(44, 42, 39, 1.0)
+            let code_fg = ui.Color.srgb(236, 232, 223, 1.0)
+            let num_fg = ui.Color.srgb(98, 108, 101, 1.0)
+
+            let box_st = v.style(ui.Style {
+                bg: .Some(panel_bg)
+                border_w: 1.0
+                border: .Some(border_col)
+                radius: 3.0
+                pad: ui.Insets.xy(12.0, 10.0)
+            })
+            let num_st = v.style(ui.Style {
+                color: .Some(num_fg)
+                font: ui.Font.sized(12.0, ui.FACE_MONO)
+            })
+            let code_st = v.style(ui.Style {
+                color: .Some(code_fg)
+                font: ui.Font.sized(12.5, ui.FACE_MONO)
+            })
+            let edit_st = v.style(ui.Style {
+                bg: .Some(ui.Color.srgb(30, 29, 26, 1.0))
+                border_w: 1.0
+                border: .Some(border_col)
+                radius: 2.0
+                pad: ui.Insets.xy(8.0, 6.0)
+                color: .Some(code_fg)
+                font: ui.Font.sized(12.0, ui.FACE_MONO)
+            })
+            let ed_box = build_box(node, 8.0, ui.Sizing.Fill, ui.Sizing.Hug, box_st)
+            v.col(key, ed_box) { mut v =>
+                let lines = val.split("\n")
+                let li: u64 = 0
+                for ln in lines {
+                    let row_k = "${key}__r_${li}"
+                    let n_str = format_line_num(li + 1)
+                    let txt = if ln.is_empty() { " " } else { ln }
+                    v.row(row_k, ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 10.0 }) { mut v =>
+                        v.text("${row_k}_n", n_str, num_st)
+                        v.text("${row_k}_c", txt, code_st)
+                    }
+                    li += 1
+                }
+                if !action_id.is_empty() {
+                    let spec = ui.FieldSpec {
+                        w: ui.Sizing.Fill
+                        h: ui.Sizing.Fixed { pt: 30.0 }
+                        style: edit_st
+                    }
+                    v.field("${key}__input", label, val, spec) { move next =>
+                        HemoMsg.TextChange { action_id: action_id.clone(), value: move next }
+                    }
+                }
+            }
+        }
+        .CodeBlock => {
+            let code = node.prop_str("code") ?? ""
+            let title = node.prop_str("title") ?? ""
+            let language = node.prop_str("language") ?? ""
+            project_code_block(key, title, language, code, node, dark_mode, mut v)
+        }
+        .Markdown => {
+            let content = node.prop_str("content") ?? ""
+            project_markdown(key, content, node, dark_mode, t, mut v)
+        }
         .Spacer => {
             let sz = node.prop_int("size") ?? 8
             let pt = sz.to_f32()
@@ -315,11 +732,24 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
 /// Project a complete `HemoTree` with theme canvas and optional dev-mode diagnostic overlay.
 pub fn project_tree(tree: HemoTree, dark_mode: bool, error_banner: Option<str>, mut v: ui.View<HemoMsg>) {
     let t = theme_palette(dark_mode)
-    let root_bg = v.style(ui.Style {
-        bg: .Some(t.bg)
-        pad: ui.Insets.all(16.0)
-    })
-    v.col("__hemoglyph_root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 12.0, style: root_bg }) { mut v =>
+    let root_is_scroll = false
+    if !tree.nodes.is_empty() {
+        let r_idx = tree.root_index.to_u64()
+        if r_idx < tree.nodes.len() && tree.nodes[r_idx].kind == .Scroll {
+            root_is_scroll = true
+        }
+    }
+    let root_bg = if root_is_scroll {
+        let canvas = if dark_mode { ui.Color.srgb(20, 26, 22, 1.0) } else { ui.Color.srgb(245, 242, 234, 1.0) }
+        v.style(ui.Style { bg: .Some(canvas) })
+    } else {
+        v.style(ui.Style {
+            bg: .Some(t.bg)
+            pad: ui.Insets.all(16.0)
+        })
+    }
+    let root_gap = if root_is_scroll { 0.0 } else { 12.0 }
+    v.col("__hemoglyph_root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: root_gap, style: root_bg }) { mut v =>
         if error_banner is .Some(msg) {
             let banner_style = v.style(ui.Style {
                 pad: ui.Insets.all(12.0)

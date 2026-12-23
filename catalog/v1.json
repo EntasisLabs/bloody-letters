@@ -46,6 +46,26 @@
       "events": []
     },
     {
+      "name": "Scroll",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "label", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Divider",
+      "role": "separator",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "label", "type": "String" }
+      ],
+      "events": []
+    },
+    {
       "name": "Text",
       "role": "text",
       "content": true,
@@ -74,6 +94,17 @@
       ]
     },
     {
+      "name": "Link",
+      "role": "link",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "label", "type": "Text" },
+        { "name": "href", "type": "String" }
+      ],
+      "events": []
+    },
+    {
       "name": "TextField",
       "role": "textbox",
       "content": false,
@@ -98,6 +129,52 @@
           ]
         }
       ]
+    },
+    {
+      "name": "CodeEditor",
+      "role": "textbox",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "value", "type": "Text" },
+        { "name": "language", "type": "String" },
+        { "name": "placeholder", "type": "String" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": [
+        {
+          "name": "change",
+          "payload": [
+            { "name": "value", "type": "String" }
+          ]
+        },
+        {
+          "name": "submit",
+          "payload": []
+        }
+      ]
+    },
+    {
+      "name": "CodeBlock",
+      "role": "text",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "code", "type": "Text" },
+        { "name": "title", "type": "String" },
+        { "name": "language", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Markdown",
+      "role": "text",
+      "content": true,
+      "children": false,
+      "props": [
+        { "name": "content", "type": "Text" }
+      ],
+      "events": []
     },
     {
       "name": "Spacer",

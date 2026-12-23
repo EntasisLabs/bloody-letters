@@ -1,0 +1,6 @@
+[project]
+name = "{{project_name}}"
+main = "landing.gr"
+
+[capabilities.hemoglyph]
+allow = ["exec.native", "fs.read"]

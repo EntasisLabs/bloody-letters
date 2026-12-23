@@ -1,0 +1,877 @@
+// Playground page for grapheme-lang.org.
+// Uses the CodeEditor catalog element and browser.* host capabilities to
+// compile and run Grapheme programs in-tab via the Wasm-safe stdlib profile.
+
+struct LinkItem {
+  label: String
+  href: String
+}
+
+struct SnippetMeta {
+  id: String
+  label: String
+  tags: String
+}
+
+struct TraceStep {
+  id: String
+  num: String
+  function_name: String
+  op: String
+  ok: Bool
+  shape: String
+  iter: String
+}
+
+struct PlaygroundRun {
+  ok: Bool
+  phase: String
+  outcome: String
+  status_label: String
+  artifact_id: String
+  elapsed_label: String
+  step_count: Int
+  trace_tab: String
+  steps_summary: String
+  final_state: String
+  raw_json: String
+  error_code: String
+  message: String
+  steps: [TraceStep]
+  lint_warnings: [String]
+}
+
+struct PageLocation {
+  href: String
+  pathname: String
+  search: String
+  hash: String
+  example: String
+  has_share: Bool
+  share_code: String
+  share_args: String
+}
+
+struct ShareResult {
+  ok: Bool
+  url: String
+  hash: String
+}
+
+const FONT_SANS = "IBM Plex Sans"
+const FONT_MONO = "IBM Plex Mono"
+
+theme SiteTheme {
+  paper: "#f5f2ea"
+  paper_deep: "#ede9de"
+  mist: "#f9f7f2"
+  ink: "#1f3528"
+  ink_muted: "#4f6656"
+  ink_faint: "#6d8274"
+  sage: "#2f6f4a"
+  sage_deep: "#1f4f35"
+  sage_tint: "#2f6f4a14"
+  ember: "#b85c38"
+  ember_tint: "#b85c3814"
+  line: "#1f352824"
+  panel: "#171614"
+  panel_well: "#1e1d1a"
+  trace_ink: "#ece8df"
+  trace_ok: "#2f7a4f"
+  on_ink: "#f5f2ea"
+  on_hover: "#f5f2ea"
+  hover_fill: "#172a1f"
+  dark {
+    paper: "#141a16"
+    paper_deep: "#19211c"
+    mist: "#111713"
+    ink: "#ece8df"
+    ink_muted: "#b7c4b8"
+    ink_faint: "#8e9a91"
+    sage: "#7fc99b"
+    sage_deep: "#a8d5b3"
+    sage_tint: "#7fc99b1c"
+    ember: "#e8a07a"
+    ember_tint: "#e8a07a1c"
+    line: "#ece8df2e"
+    panel: "#0e1210"
+    panel_well: "#171614"
+    trace_ink: "#ece8df"
+    trace_ok: "#8fd4a4"
+    on_ink: "#141a16"
+    hover_fill: "#24352b"
+  }
+}
+
+style NavLink {
+  size: 0.88rem
+  weight: medium
+  color: SiteTheme.ink_muted
+  decoration: none
+  hover { color: SiteTheme.ink }
+}
+
+style GhostBtn {
+  width: hug
+  padding: { x: 0.75rem, y: 0.42rem }
+  radius: 2
+  border: { width: 1, color: SiteTheme.line }
+  fill: SiteTheme.paper
+  color: SiteTheme.ink
+  size: 0.82rem
+  weight: medium
+  hover { fill: SiteTheme.paper_deep }
+}
+
+style RunBtn {
+  width: hug
+  padding: { x: 0.95rem, y: 0.45rem }
+  radius: 2
+  border: { width: 1, color: SiteTheme.ink }
+  fill: SiteTheme.ink
+  color: SiteTheme.on_ink
+  size: 0.84rem
+  weight: semibold
+  hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_hover }
+}
+
+state Playground {
+  menu_open: Bool = false
+  active_id: String = "rollout"
+  pending_id: String = ""
+  src_rollout: String = "import core from \"grapheme/core\"\n\nstruct Release {\n  service: String\n  step: Float\n  status: String\n}\n\nglyph Main { Rollout }\n\nquery Rollout on Any -> Release {\n  Release { service: \"checkout\", step: 0.0, status: \"ramping\" }\n  |> Ramp\n}\n\niterator Ramp on Release -> Release @core_default @loop(max: 10, merge: \"replace\") {\n  match $state.status {\n    case complete => return\n    default => Advance\n  }\n}\n\nmutation Advance on Release -> Release @core_default {\n  inc_field(field: \"step\")\n  |> if $state.step >= 3.0 then set { status: \"complete\" } else set { status: \"ramping\" }\n}\n"
+  src_params_a: String = "import core from \"grapheme/core\"\n\nquery ParamsCallBind($label: String = \"world\") {\n  call Greet(label: $label)\n}\n\niterator Greet($label: String) on Any {\n  core.echo(message: \"hello {"
+  src_params_b: String = "$label}\")\n}\n"
+  args_params: String = "{\n  \"label\": \"grapheme\"\n}"
+  src_tags_a: String = "import core from \"grapheme/core\"\n\ntag auth {\n  $token: String\n}\n\nquery TagUsingScope {\n  using auth(token: \"secret\") {\n    core.echo(message: \"token={"
+  src_tags_b: String = "$token}\")\n  }\n  |> core.echo(message: \"after\")\n}\n"
+  src_csv: String = "import core from \"grapheme/core\"\nimport csv from \"grapheme/csv\"\n\nquery ActivePeople {\n  set {\n    raw: \"name,team,status\\nAda,platform,active\\nLin,data,inactive\\nSam,platform,active\"\n  }\n  |> csv.to_list(text: $state.raw)\n  |> core.filter(items: $state, field: \"status\", equals: \"active\")\n  |> core.map(items: $state, field: \"name\")\n}\n"
+  src_totals: String = "import core from \"grapheme/core\"\n\nquery Totals {\n  set {\n    orders: [\n      { sku: \"a\", amount: 12.5 },\n      { sku: \"b\", amount: 7.25 },\n      { sku: \"c\", amount: 30.0 }\n    ]\n  }\n  |> core.map(items: $state.orders, field: \"amount\")\n  |> core.reduce(items: $state, mode: \"sum\")\n}\n"
+  src_validate: String = "import core from \"grapheme/core\"\n\nquery CoreValidateSchemaDemo {\n  set { candidate: { name: \"Ada\", role: \"Engineer\" } }\n  |> ValidateCandidate\n}\n\niterator ValidateCandidate on Any {\n  core.validate_schema(\n    required: [\"name\", \"role\", \"team\"],\n    data: $state.candidate\n  )\n  |> if $state.ok == true then transition $state.status -> valid else transition $state.status -> invalid { missing: $state.missing }\n}\n"
+  src_yaml: String = "import core from \"grapheme/core\"\nimport yaml from \"grapheme/yaml\"\n\nquery Yaml {\n  set { text: \"service: checkout\\nreplicas: 3\\nregions: [us-east, eu-west]\" }\n  |> yaml.to_json(text: $state.text)\n}\n"
+  src_policy: String = "import http from \"grapheme/http\"\n\nquery NeedsHttp {\n  http.get(url: \"https://example.com\")\n}\n"
+  source: String = "import core from \"grapheme/core\"\n\nstruct Release {\n  service: String\n  step: Float\n  status: String\n}\n\nglyph Main { Rollout }\n\nquery Rollout on Any -> Release {\n  Release { service: \"checkout\", step: 0.0, status: \"ramping\" }\n  |> Ramp\n}\n\niterator Ramp on Release -> Release @core_default @loop(max: 10, merge: \"replace\") {\n  match $state.status {\n    case complete => return\n    default => Advance\n  }\n}\n\nmutation Advance on Release -> Release @core_default {\n  inc_field(field: \"step\")\n  |> if $state.step >= 3.0 then set { status: \"complete\" } else set { status: \"ramping\" }\n}\n"
+  args_json: String = ""
+  args_open: Bool = false
+  tab: String = "state"
+  has_run: Bool = false
+  copied: Bool = false
+  loc: PageLocation = {
+    href: "",
+    pathname: "/playground",
+    search: "",
+    hash: "",
+    example: "",
+    has_share: false,
+    share_code: "",
+    share_args: ""
+  }
+  share: ShareResult = { ok: false, url: "", hash: "" }
+  run: PlaygroundRun = {
+    ok: true,
+    phase: "idle",
+    outcome: "",
+    status_label: "",
+    artifact_id: "",
+    elapsed_label: "",
+    step_count: 0,
+    trace_tab: "Trace",
+    steps_summary: "",
+    final_state: "",
+    raw_json: "",
+    error_code: "",
+    message: "",
+    steps: [],
+    lint_warnings: []
+  }
+  snippets: [SnippetMeta] = [
+    { id: "rollout", label: "Typed state loop", tags: "struct · glyph · iterator" },
+    { id: "params", label: "Params & call", tags: "$params · call · defaults" },
+    { id: "tags", label: "Tags & using", tags: "tag · using · scope" },
+    { id: "csv", label: "Data pipeline", tags: "csv · core.filter · core.map" },
+    { id: "totals", label: "Aggregate", tags: "core.map · core.reduce" },
+    { id: "validate", label: "Validate & branch", tags: "validate_schema · if · transition" },
+    { id: "yaml", label: "YAML → JSON", tags: "yaml" },
+    { id: "policy", label: "Policy (fails closed)", tags: "policy · capability · http" }
+  ]
+  nav: [LinkItem] = [
+    { label: "Docs", href: "/docs/why-grapheme" },
+    { label: "Tutorials", href: "/docs/tutorials" },
+    { label: "Playground", href: "/playground" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+  learn: [LinkItem] = [
+    { label: "Why Grapheme", href: "/docs/why-grapheme" },
+    { label: "Quickstart", href: "/docs/quickstart" },
+    { label: "Language tour", href: "/docs/language-tour" },
+    { label: "Capabilities", href: "/docs/capabilities" },
+    { label: "Tutorials", href: "/docs/tutorials" }
+  ]
+  tools: [LinkItem] = [
+    { label: "Playground", href: "/playground" },
+    { label: "Releases", href: "https://github.com/EntasisLabs/grapheme/releases" },
+    { label: "VS Code", href: "https://github.com/EntasisLabs/grapheme/tree/main/extensions/grapheme-vscode" },
+    { label: "Changelog", href: "https://github.com/EntasisLabs/grapheme/blob/main/CHANGELOG.md" }
+  ]
+  design: [LinkItem] = [
+    { label: "grapheme-ui", href: "https://github.com/EntasisLabs/grapheme-ui" },
+    { label: "RFCs", href: "https://github.com/EntasisLabs/grapheme/tree/main/docs/internal/rfc" },
+    { label: "Architecture", href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/internal/architecture.md" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+}
+
+mutation ToggleMenu on Playground {
+  apply { menu_open: !$menu_open }
+}
+
+mutation SetSource($value: String) on Playground {
+  apply { source: $value, active_id: "", copied: false }
+}
+
+mutation SetArgs($value: String) on Playground {
+  apply { args_json: $value, copied: false }
+}
+
+mutation ToggleArgs on Playground {
+  apply { args_open: !$args_open }
+}
+
+mutation SetTabState on Playground {
+  apply { tab: "state" }
+}
+
+mutation SetTabTrace on Playground {
+  apply { tab: "trace" }
+}
+
+mutation SetTabRaw on Playground {
+  apply { tab: "json" }
+}
+
+mutation ApplyExample($id: String) on Playground {
+  apply { pending_id: $id }
+  match $pending_id {
+    case rollout => apply { active_id: "rollout", source: $src_rollout, args_json: "", args_open: false, has_run: false, copied: false }
+    case params => apply { active_id: "params", source: $src_params_a + $src_params_b, args_json: $args_params, args_open: true, has_run: false, copied: false }
+    case tags => apply { active_id: "tags", source: $src_tags_a + $src_tags_b, args_json: "", args_open: false, has_run: false, copied: false }
+    case csv => apply { active_id: "csv", source: $src_csv, args_json: "", args_open: false, has_run: false, copied: false }
+    case totals => apply { active_id: "totals", source: $src_totals, args_json: "", args_open: false, has_run: false, copied: false }
+    case validate => apply { active_id: "validate", source: $src_validate, args_json: "", args_open: false, has_run: false, copied: false }
+    case yaml => apply { active_id: "yaml", source: $src_yaml, args_json: "", args_open: false, has_run: false, copied: false }
+    case policy => apply { active_id: "policy", source: $src_policy, args_json: "", args_open: false, has_run: false, copied: false }
+    default => apply { active_id: $active_id }
+  }
+}
+
+task LoadExample($id: String) on Playground {
+  call ApplyExample(id: $id)
+  browser.replace_url(example: $id, hash: "")
+}
+
+task Run on Playground {
+  browser.run_grapheme(source: $source, args: $args_json)
+  apply { run: $current, has_run: true, copied: false }
+}
+
+task Share on Playground {
+  browser.share_playground(source: $source, args: $args_json)
+  apply { share: $current, copied: true }
+}
+
+task Init on Playground {
+  browser.location()
+  apply { loc: $current }
+  if $loc.has_share == true then apply {
+    active_id: "",
+    source: $loc.share_code,
+    args_json: $loc.share_args,
+    args_open: $loc.share_args != "",
+    has_run: false
+  } else call ApplyExample(id: $loc.example)
+}
+
+view LinkList(heading: String, items: [LinkItem]) {
+  col: Column {
+    style { width: fill, gap: 0.3rem, align: stretch }
+    title: Text(content: heading, role: "overline") {
+      style {
+        size: 0.72rem
+        weight: medium
+        color: SiteTheme.ink_muted
+        letter_spacing: 0.06
+        transform: uppercase
+        margin: { bottom: 0.2rem }
+      }
+    }
+    for item in items key item.label {
+      Link(label: item.label, href: item.href) {
+        style NavLink
+        style { size: 0.9rem, weight: regular }
+      }
+    }
+  }
+}
+
+view SiteNav on Playground {
+  header: Column {
+    style { width: fill, align: stretch, fill: SiteTheme.paper, position: sticky, top: 0 }
+    inner: Row {
+      style {
+        width: fill
+        height: 3.5rem
+        align: center
+        justify: space_between
+        gap: 1rem
+        padding: { x: clamp(1rem, 4vw, 3rem) }
+        max: { width: 76rem }
+        margin: { x: auto }
+      }
+      brand: Link(href: "/", label: "grapheme home") {
+        style { decoration: none }
+        row: Row {
+          style { gap: 0.55rem, align: center }
+          mark: Stack {
+            style {
+              width: 1.5rem
+              height: 1.5rem
+              fill: SiteTheme.ink
+              radius: 2
+              align: center
+              justify: center
+            }
+            sigil: Text(content: "|>", role: "code") {
+              style {
+                font: FONT_MONO
+                size: 0.7rem
+                weight: semibold
+                color: SiteTheme.on_ink
+                line_height: 1
+              }
+            }
+          }
+          name: Text(content: "grapheme", role: "label") {
+            style {
+              font: FONT_SANS
+              size: 1rem
+              weight: semibold
+              letter_spacing: -0.01
+              color: SiteTheme.ink
+            }
+          }
+        }
+      }
+      menu: Button(label: if menu_open then "Close" else "Menu", variant: "quiet") {
+        on click: ToggleMenu
+        style {
+          visible: false
+          below(720) { visible: true }
+          min: { height: 2.25rem }
+          padding: { x: 0.8rem, y: 0.35rem }
+          radius: 2
+          border: { width: 1, color: SiteTheme.line }
+          color: SiteTheme.ink
+          size: 1rem
+          weight: medium
+        }
+      }
+      nav: Row {
+        style {
+          gap: 1.5rem
+          align: center
+          below(720) { visible: false }
+        }
+        for item in nav key item.label {
+          Link(label: item.label, href: item.href) {
+            style NavLink
+            style { color: if item.label == "Playground" then SiteTheme.ink else SiteTheme.ink_muted }
+          }
+        }
+      }
+    }
+    if menu_open {
+      drawer: Column {
+        style {
+          visible: false
+          below(720) { visible: true }
+          width: fill
+          align: stretch
+          padding: { top: 0.25rem, bottom: 0.75rem, x: 1.25rem }
+          fill: SiteTheme.paper
+        }
+        for item in nav key item.label {
+          Link(label: item.label, href: item.href) {
+            style {
+              size: 1rem
+              weight: medium
+              color: SiteTheme.ink
+              decoration: none
+              padding: { y: 0.8rem }
+            }
+          }
+        }
+      }
+    }
+    rule: Divider { style { margin: { y: 0 } } }
+  }
+}
+
+view SiteFoot on Playground {
+  footer: Column {
+    style {
+      width: fill
+      max: { width: 76rem }
+      margin: { x: auto }
+      align: stretch
+      fill: SiteTheme.paper
+      padding: { bottom: 2rem, x: clamp(1rem, 4vw, 3rem) }
+      below(600) { padding: { bottom: 1.75rem, x: clamp(1rem, 4vw, 3rem) } }
+      gap: 2rem
+    }
+    rule: Divider { style { margin: { y: 0 } } }
+    cols: Grid(columns: [1.4, 1, 1, 1]) {
+      style {
+        width: fill
+        padding: { top: 0.5rem }
+        gap: 2rem
+        align: start
+        below(800) { columns: [1, 1] }
+        below(600) { columns: [1], gap: 1.25rem, padding: { top: 0 } }
+      }
+      brand: Column {
+        style { width: fill, gap: 0.5rem, align: stretch }
+        name: Text(content: "grapheme", role: "label") {
+          style { font: FONT_SANS, size: 1rem, weight: semibold, letter_spacing: -0.01, color: SiteTheme.ink }
+        }
+        blurb: Text(content: "Governed workflows, reactive UI, and mounted capabilities. Apache-2.0. Entasis Labs.", role: "reading") {
+          style { size: 0.9rem, color: SiteTheme.ink_muted, max: { width: 24rem } }
+        }
+      }
+      learn_col: LinkList(heading: "Learn", items: learn)
+      tools_col: LinkList(heading: "Use", items: tools)
+      design_col: LinkList(heading: "Design", items: design)
+    }
+    fine: Text(content: "v0.14 · written in Grapheme; the playground runs grapheme-wasm in your browser.", role: "caption") {
+      style { size: 0.78rem, color: SiteTheme.ink_muted, opacity: 0.8 }
+    }
+  }
+}
+
+view PlaygroundBody on Playground {
+  main: Column {
+    style {
+      width: fill
+      max: { width: 76rem }
+      min: { height: 100vh - 3.5rem - 5rem }
+      margin: { x: auto }
+      align: stretch
+      padding: { x: clamp(1rem, 4vw, 3rem), top: 1.5rem, bottom: 2.5rem }
+    }
+    pg: Grid(columns: [1, 3.6]) {
+      style {
+        width: fill
+        gap: 1.5rem
+        align: start
+        below(1000) { columns: [1] }
+      }
+      rail: Column {
+        style {
+          width: fill
+          align: stretch
+          gap: 1rem
+          padding: 1rem
+          fill: SiteTheme.mist
+          border: { width: 1, color: SiteTheme.line }
+          radius: 2
+        }
+        rail_head: Column {
+          style { width: fill, align: stretch, gap: 0.25rem }
+          title: Text(content: "Playground", role: "title") {
+            style { font: FONT_SANS, size: 1.35rem, weight: semibold, letter_spacing: -0.02, color: SiteTheme.ink }
+          }
+          sub: Text(content: "Compiler and runtime as Wasm, in this tab.", role: "reading") {
+            style { size: 0.85rem, color: SiteTheme.ink_muted, line_height: 1.45 }
+          }
+        }
+        rail_label: Text(content: "Examples", role: "overline") {
+          style { font: FONT_MONO, size: 0.68rem, weight: medium, letter_spacing: 0.08, transform: uppercase, color: SiteTheme.ink_muted }
+        }
+        examples: Column {
+          style { width: fill, align: stretch, gap: 0.35rem }
+          for item in snippets key item.id {
+            ex_row: Column {
+              style { width: fill, align: stretch, gap: 0.1rem }
+              btn: Button(label: item.label, variant: "quiet") {
+                on click: LoadExample(id: item.id)
+                style {
+                  width: fill
+                  justify: start
+                  padding: { x: 0.7rem, y: 0.48rem }
+                  radius: 2
+                  border: { width: 1, color: if item.id == active_id then SiteTheme.sage else SiteTheme.line }
+                  fill: if item.id == active_id then SiteTheme.sage_tint else SiteTheme.paper
+                  color: if item.id == active_id then SiteTheme.sage_deep else SiteTheme.ink
+                  size: 0.86rem
+                  weight: if item.id == active_id then semibold else medium
+                  hover { fill: SiteTheme.paper_deep }
+                }
+              }
+              tags: Text(content: item.tags, role: "caption") {
+                style { font: FONT_MONO, size: 0.68rem, color: SiteTheme.ink_faint, padding: { x: 0.7rem } }
+              }
+            }
+          }
+        }
+        rule: Divider { style { margin: { y: 0.25rem } } }
+        rail_foot: Column {
+          style { width: fill, align: stretch, gap: 0.5rem }
+          note: Markdown(content: "**Granted here:** core · json · csv · yaml · html. Host ops such as `http` fail closed.") {
+            style { size: 0.8rem, color: SiteTheme.ink_muted, line_height: 1.5 }
+          }
+          tour: Link(label: "Language tour →", href: "/docs/language-tour") {
+            style { size: 0.84rem, weight: medium, color: SiteTheme.sage, decoration: none, hover { color: SiteTheme.ink } }
+          }
+        }
+      }
+      work: Column {
+        style {
+          width: fill
+          align: stretch
+          gap: 0
+          border: { width: 1, color: SiteTheme.line }
+          radius: 2
+          fill: SiteTheme.paper
+        }
+        toolbar: Row {
+          style {
+            width: fill
+            align: center
+            justify: space_between
+            wrap: true
+            gap: 0.75rem
+            padding: { x: 1rem, y: 0.65rem }
+            fill: SiteTheme.mist
+            border: { width: 1, color: SiteTheme.line }
+          }
+          left: Row {
+            style { gap: 0.5rem, align: center, wrap: true }
+            ready: Text(content: "wasm ready", role: "label") {
+              style {
+                font: FONT_MONO
+                size: 0.72rem
+                color: SiteTheme.trace_ok
+                padding: { x: 0.5rem, y: 0.2rem }
+                border: { width: 1, color: SiteTheme.sage }
+                fill: SiteTheme.sage_tint
+                radius: 2
+              }
+            }
+            if has_run {
+              elapsed: Text(content: run.elapsed_label, role: "caption") {
+                style {
+                  font: FONT_MONO
+                  size: 0.72rem
+                  color: SiteTheme.ink_muted
+                  padding: { x: 0.5rem, y: 0.2rem }
+                  border: { width: 1, color: SiteTheme.line }
+                  radius: 2
+                }
+              }
+            }
+            if has_run && run.artifact_id != "" {
+              art: Text(content: run.artifact_id, role: "code") {
+                style {
+                  font: FONT_MONO
+                  size: 0.72rem
+                  color: SiteTheme.ink_muted
+                  padding: { x: 0.5rem, y: 0.2rem }
+                  border: { width: 1, color: SiteTheme.line }
+                  radius: 2
+                }
+              }
+            }
+          }
+          right: Row {
+            style { gap: 0.6rem, align: center }
+            share_btn: Button(label: if copied then "Copied link" else "Share", variant: "quiet") {
+              on click: Share
+              style GhostBtn
+            }
+            run_btn: Button(label: "Run ⌘↵", variant: "primary") {
+              on click: Run
+              style RunBtn
+            }
+          }
+        }
+        split: Grid(columns: [1.15, 1]) {
+          style {
+            width: fill
+            align: stretch
+            gap: 0
+            below(1000) { columns: [1] }
+          }
+          editor_pane: Column {
+            style {
+              width: fill
+              align: stretch
+              gap: 0
+              fill: SiteTheme.paper
+              border: { width: 1, color: SiteTheme.line }
+            }
+            editor_head: Row {
+              style {
+                width: fill
+                align: center
+                justify: space_between
+                padding: { x: 1rem, y: 0.55rem }
+                fill: SiteTheme.mist
+                border: { width: 1, color: SiteTheme.line }
+              }
+              file_name: Text(content: "program.gr", role: "code") {
+                style { font: FONT_MONO, size: 0.76rem, color: SiteTheme.ink_muted }
+              }
+              args_btn: Button(label: if args_open then "hide args" else "+ args", variant: "quiet") {
+                on click: ToggleArgs
+                style {
+                  padding: { x: 0.45rem, y: 0.15rem }
+                  border: { width: 0, color: SiteTheme.mist }
+                  fill: SiteTheme.mist
+                  color: SiteTheme.sage
+                  font: FONT_MONO
+                  size: 0.72rem
+                  weight: medium
+                  hover { color: SiteTheme.ink }
+                }
+              }
+            }
+            if args_open {
+              args_box: Column {
+                style {
+                  width: fill
+                  align: stretch
+                  fill: SiteTheme.mist
+                  border: { width: 1, color: SiteTheme.line }
+                }
+                args_label: Text(content: "entrypoint args (JSON)", role: "overline") {
+                  style { font: FONT_MONO, size: 0.66rem, letter_spacing: 0.06, transform: uppercase, color: SiteTheme.ink_muted, padding: { x: 1rem, top: 0.5rem } }
+                }
+                args_editor: CodeEditor(
+                  value: args_json,
+                  language: "json",
+                  placeholder: "{\"label\": \"grapheme\"}",
+                  label: "Entrypoint args JSON"
+                ) {
+                  on change: SetArgs
+                  on submit: Run
+                  style { width: fill, min: { height: 5.5rem }, fill: SiteTheme.mist, color: SiteTheme.ink }
+                }
+              }
+            }
+            code_editor: CodeEditor(
+              value: source,
+              language: "grapheme",
+              placeholder: "Write a Grapheme program...",
+              label: "Grapheme source editor"
+            ) {
+              on change: SetSource
+              on submit: Run
+              style { width: fill, min: { height: 28rem }, fill: SiteTheme.paper, color: SiteTheme.ink }
+            }
+          }
+          result_pane: Column {
+            style {
+              width: fill
+              align: stretch
+              gap: 0
+              fill: SiteTheme.mist
+              border: { width: 1, color: SiteTheme.line }
+            }
+            result_head: Row {
+              style {
+                width: fill
+                align: center
+                justify: space_between
+                wrap: true
+                gap: 0.5rem
+                padding: { x: 0.75rem, y: 0.4rem }
+                border: { width: 1, color: SiteTheme.line }
+              }
+              tabs: Row {
+                style { gap: 0.35rem, align: center }
+                tab_state: Button(label: "State", variant: "quiet") {
+                  on click: SetTabState
+                  style {
+                    padding: { x: 0.65rem, y: 0.35rem }
+                    radius: 2
+                    border: { width: 1, color: if tab == "state" then SiteTheme.sage else SiteTheme.line }
+                    fill: if tab == "state" then SiteTheme.sage_tint else SiteTheme.mist
+                    color: if tab == "state" then SiteTheme.sage_deep else SiteTheme.ink_muted
+                    size: 0.82rem
+                    weight: semibold
+                  }
+                }
+                tab_trace: Button(label: if has_run then run.trace_tab else "Trace", variant: "quiet") {
+                  on click: SetTabTrace
+                  style {
+                    padding: { x: 0.65rem, y: 0.35rem }
+                    radius: 2
+                    border: { width: 1, color: if tab == "trace" then SiteTheme.sage else SiteTheme.line }
+                    fill: if tab == "trace" then SiteTheme.sage_tint else SiteTheme.mist
+                    color: if tab == "trace" then SiteTheme.sage_deep else SiteTheme.ink_muted
+                    size: 0.82rem
+                    weight: semibold
+                  }
+                }
+                tab_raw: Button(label: "Raw", variant: "quiet") {
+                  on click: SetTabRaw
+                  style {
+                    padding: { x: 0.65rem, y: 0.35rem }
+                    radius: 2
+                    border: { width: 1, color: if tab == "json" then SiteTheme.sage else SiteTheme.line }
+                    fill: if tab == "json" then SiteTheme.sage_tint else SiteTheme.mist
+                    color: if tab == "json" then SiteTheme.sage_deep else SiteTheme.ink_muted
+                    size: 0.82rem
+                    weight: semibold
+                  }
+                }
+              }
+              if has_run {
+                outcome: Text(content: run.outcome, role: "code") {
+                  style {
+                    font: FONT_MONO
+                    size: 0.72rem
+                    padding: { x: 0.5rem, y: 0.2rem }
+                    radius: 2
+                    border: { width: 1, color: if run.ok then SiteTheme.sage else SiteTheme.ember }
+                    fill: if run.ok then SiteTheme.sage_tint else SiteTheme.ember_tint
+                    color: if run.ok then SiteTheme.trace_ok else SiteTheme.ember
+                  }
+                }
+              }
+            }
+            result_body: Column {
+              style {
+                width: fill
+                align: stretch
+                padding: 1rem
+                gap: 0.9rem
+                min: { height: 26rem }
+              }
+              if !has_run {
+                empty: Text(content: "Press Run or ⌘↵ to compile and execute in this tab.", role: "reading") {
+                  style { size: 0.9rem, color: SiteTheme.ink_muted }
+                }
+              }
+              if has_run && !run.ok && run.message != "" {
+                err_box: Column {
+                  style {
+                    width: fill
+                    align: stretch
+                    padding: 0.85rem
+                    gap: 0.35rem
+                    border: { width: 1, color: SiteTheme.ember }
+                    fill: SiteTheme.ember_tint
+                    radius: 2
+                  }
+                  err_code: Text(content: run.error_code, role: "overline") {
+                    style { font: FONT_MONO, size: 0.7rem, weight: semibold, color: SiteTheme.ember, letter_spacing: 0.06 }
+                  }
+                  err_msg: Text(content: run.message, role: "code") {
+                    style { font: FONT_MONO, size: 0.8rem, line_height: 1.5, color: SiteTheme.ink, whitespace: pre_wrap }
+                  }
+                }
+              }
+              if has_run && tab == "state" && run.ok {
+                state_out: Column {
+                  style {
+                    width: fill
+                    align: stretch
+                    padding: 0.95rem
+                    fill: SiteTheme.panel
+                    radius: 2
+                  }
+                  state_json: Text(content: run.final_state, role: "code") {
+                    style { font: FONT_MONO, size: 0.82rem, line_height: 1.55, color: SiteTheme.trace_ink, whitespace: pre }
+                  }
+                }
+              }
+              if has_run && tab == "trace" {
+                trace_list: Column {
+                  style { width: fill, align: stretch, gap: 0.25rem }
+                  for step in run.steps key step.id {
+                    row: Row {
+                      style {
+                        width: fill
+                        align: center
+                        justify: space_between
+                        gap: 0.75rem
+                        padding: { x: 0.65rem, y: 0.35rem }
+                        border: { width: 1, color: if step.ok then SiteTheme.line else SiteTheme.ember }
+                        fill: if step.ok then SiteTheme.paper else SiteTheme.ember_tint
+                        radius: 2
+                      }
+                      left: Row {
+                        style { gap: 0.65rem, align: center }
+                        idx: Text(content: step.num, role: "code") {
+                          style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.ink_faint }
+                        }
+                        fn_name: Text(content: step.function_name, role: "code") {
+                          style { font: FONT_MONO, size: 0.78rem, weight: medium, color: SiteTheme.ink }
+                        }
+                        op: Text(content: step.op, role: "code") {
+                          style { font: FONT_MONO, size: 0.76rem, color: if step.ok then SiteTheme.sage else SiteTheme.ember }
+                        }
+                      }
+                      right: Row {
+                        style { gap: 0.5rem, align: center }
+                        if step.iter != "" {
+                          it: Text(content: step.iter, role: "code") {
+                            style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.ink_faint }
+                          }
+                        }
+                        sh: Text(content: step.shape, role: "code") {
+                          style { font: FONT_MONO, size: 0.72rem, color: SiteTheme.ink_muted }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              if has_run && tab == "json" {
+                raw_out: Column {
+                  style {
+                    width: fill
+                    align: stretch
+                    padding: 0.95rem
+                    fill: SiteTheme.panel
+                    radius: 2
+                  }
+                  raw_text: Text(content: run.raw_json, role: "code") {
+                    style { font: FONT_MONO, size: 0.76rem, line_height: 1.5, color: SiteTheme.trace_ink, whitespace: pre_wrap }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+view PlaygroundView on Playground {
+  page: Scroll {
+    style { width: fill }
+    shell: Column {
+      style { width: fill, align: center, fill: SiteTheme.paper }
+      header: SiteNav
+      body: PlaygroundBody
+      footer: SiteFoot
+    }
+  }
+}
+
+glyph PlaygroundApp on Playground theme SiteTheme {
+  expose ToggleMenu, Init, Run, Share, LoadExample, ApplyExample, SetSource, SetArgs, ToggleArgs, SetTabState, SetTabTrace, SetTabRaw
+  PlaygroundView
+}

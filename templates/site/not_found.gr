@@ -1,0 +1,177 @@
+// 404 page for grapheme-lang.org.
+
+struct LinkItem {
+  label: String
+  href: String
+}
+
+const FONT_SANS = "IBM Plex Sans"
+const FONT_MONO = "IBM Plex Mono"
+
+theme SiteTheme {
+  paper: "#f5f2ea"
+  ink: "#1f3528"
+  ink_muted: "#4f6656"
+  line: "#1f352824"
+  on_ink: "#f5f2ea"
+  on_hover: "#f5f2ea"
+  hover_fill: "#172a1f"
+  dark {
+    paper: "#141a16"
+    ink: "#ece8df"
+    ink_muted: "#b7c4b8"
+    line: "#ece8df2e"
+    on_ink: "#141a16"
+    hover_fill: "#24352b"
+  }
+}
+
+style NavLink {
+  size: 0.88rem
+  weight: medium
+  color: SiteTheme.ink_muted
+  decoration: none
+  hover { color: SiteTheme.ink }
+}
+
+style PrimaryLink {
+  width: hug
+  padding: { x: 1.1rem, y: 0.7rem }
+  radius: 2
+  border: { width: 1, color: SiteTheme.ink }
+  decoration: none
+  fill: SiteTheme.ink
+  color: SiteTheme.on_ink
+  size: 0.92rem
+  weight: medium
+  hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_hover }
+}
+
+state NotFound {
+  menu_open: Bool = false
+  nav: [LinkItem] = [
+    { label: "Docs", href: "/docs/why-grapheme" },
+    { label: "Tutorials", href: "/docs/tutorials" },
+    { label: "Playground", href: "/playground" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+}
+
+mutation ToggleMenu on NotFound {
+  apply { menu_open: !$menu_open }
+}
+
+view NotFoundView on NotFound {
+  page: Scroll {
+    style { width: fill }
+    shell: Column {
+      style { width: fill, align: center, fill: SiteTheme.paper }
+      header: Column {
+        style { width: fill, align: stretch, fill: SiteTheme.paper, position: sticky, top: 0 }
+        inner: Row {
+          style {
+            width: fill
+            height: 3.5rem
+            align: center
+            justify: space_between
+            gap: 1rem
+            padding: { x: clamp(1rem, 4vw, 3rem) }
+            max: { width: 76rem }
+            margin: { x: auto }
+          }
+          brand: Link(href: "/", label: "grapheme home") {
+            style { decoration: none }
+            row: Row {
+              style { gap: 0.55rem, align: center }
+              mark: Stack {
+                style {
+                  width: 1.5rem
+                  height: 1.5rem
+                  fill: SiteTheme.ink
+                  radius: 2
+                  align: center
+                  justify: center
+                }
+                sigil: Text(content: "|>", role: "code") {
+                  style { font: FONT_MONO, size: 0.7rem, weight: semibold, color: SiteTheme.on_ink, line_height: 1 }
+                }
+              }
+              name: Text(content: "grapheme", role: "label") {
+                style { font: FONT_SANS, size: 1rem, weight: semibold, letter_spacing: -0.01, color: SiteTheme.ink }
+              }
+            }
+          }
+          menu: Button(label: if menu_open then "Close" else "Menu", variant: "quiet") {
+            on click: ToggleMenu
+            style {
+              visible: false
+              below(720) { visible: true }
+              min: { height: 2.25rem }
+              padding: { x: 0.8rem, y: 0.35rem }
+              radius: 2
+              border: { width: 1, color: SiteTheme.line }
+              color: SiteTheme.ink
+              size: 1rem
+              weight: medium
+            }
+          }
+          nav: Row {
+            style { gap: 1.5rem, align: center, below(720) { visible: false } }
+            for item in nav key item.label {
+              Link(label: item.label, href: item.href) { style NavLink }
+            }
+          }
+        }
+        if menu_open {
+          drawer: Column {
+            style {
+              visible: false
+              below(720) { visible: true }
+              width: fill
+              align: stretch
+              padding: { top: 0.25rem, bottom: 0.75rem, x: 1.25rem }
+              fill: SiteTheme.paper
+            }
+            for item in nav key item.label {
+              Link(label: item.label, href: item.href) {
+                style { size: 1rem, weight: medium, color: SiteTheme.ink, decoration: none, padding: { y: 0.8rem } }
+              }
+            }
+          }
+        }
+        rule: Divider { style { margin: { y: 0 } } }
+      }
+      main: Column {
+        style {
+          width: fill
+          max: { width: 76rem }
+          min: { height: 100vh - 3.5rem - 5rem }
+          margin: { x: auto }
+          align: start
+          gap: 1rem
+          padding: { x: clamp(1rem, 4vw, 3rem), top: clamp(3rem, 8vh, 5rem) }
+        }
+        code: Text(content: "404", role: "overline") {
+          style { font: FONT_MONO, size: 0.8rem, color: SiteTheme.ink_muted, letter_spacing: 0.08 }
+        }
+        title: Text(content: "Page not found.", role: "title") {
+          style { font: FONT_SANS, size: clamp(1.75rem, 3vw, 2.4rem), weight: semibold, color: SiteTheme.ink }
+        }
+        lede: Text(content: "That route does not exist on grapheme-lang.org.", role: "reading") {
+          style { size: 1rem, color: SiteTheme.ink_muted }
+        }
+        actions: Row {
+          style { gap: 1.25rem, align: center, wrap: true, margin: { top: 0.75rem } }
+          home: Link(label: "Back to home", href: "/") { style PrimaryLink }
+          docs: Link(label: "Read the docs →", href: "/docs/why-grapheme") { style NavLink }
+          play: Link(label: "Open the playground →", href: "/playground") { style NavLink }
+        }
+      }
+    }
+  }
+}
+
+glyph NotFoundApp on NotFound theme SiteTheme {
+  expose ToggleMenu
+  NotFoundView
+}

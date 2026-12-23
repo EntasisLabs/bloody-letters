@@ -81,6 +81,11 @@ typedef enum HemoSizeKind {
 #define HEMO_STYLE_HAS_HOVER_FILL   (1u << 18)
 #define HEMO_STYLE_HAS_HOVER_COLOR  (1u << 19)
 #define HEMO_STYLE_HAS_PRESSED_FILL (1u << 20)
+#define HEMO_STYLE_IS_MONO          (1u << 21)
+#define HEMO_STYLE_MARGIN_X_AUTO    (1u << 22)
+#define HEMO_STYLE_TRANSFORM_UPPER  (1u << 23)
+#define HEMO_STYLE_HAS_HOVER_BORDER (1u << 24)
+#define HEMO_STYLE_DIR_COLUMN       (1u << 25)
 
 /* Alignment codes (0 = start, 1 = center, 2 = end, 3 = stretch). */
 #define HEMO_ALIGN_START   0u
@@ -163,6 +168,8 @@ typedef struct HemoStyleInfo {
     uint32_t hover_fill_rgba;
     uint32_t hover_color_rgba;
     uint32_t pressed_fill_rgba;
+    uint32_t hover_border_rgba;
+    uint32_t _reserved;
 } HemoStyleInfo;
 
 typedef struct HemoCommitInfo {

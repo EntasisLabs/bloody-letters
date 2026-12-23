@@ -5,7 +5,9 @@
 //! events against Grapheme `StoreSession` and `EvalTree` snapshots while
 //! keeping all Grapheme execution off the UI thread.
 
+pub mod browser;
 pub mod error;
+pub mod expand;
 pub mod ffi;
 pub mod style;
 pub mod theme;

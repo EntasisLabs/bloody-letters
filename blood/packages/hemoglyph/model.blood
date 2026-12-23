@@ -12,9 +12,15 @@ pub enum ElementKind {
     Row
     Stack
     Grid
+    Scroll
+    Divider
     Text
     Button
+    Link
     TextField
+    CodeEditor
+    CodeBlock
+    Markdown
     Spacer
     Unknown
 }
@@ -24,9 +30,15 @@ pub fn element_kind_from_name(name: str) -> ElementKind {
     if name == "Row" { return .Row }
     if name == "Stack" { return .Stack }
     if name == "Grid" { return .Grid }
+    if name == "Scroll" { return .Scroll }
+    if name == "Divider" { return .Divider }
     if name == "Text" { return .Text }
     if name == "Button" { return .Button }
+    if name == "Link" { return .Link }
     if name == "TextField" { return .TextField }
+    if name == "CodeEditor" { return .CodeEditor }
+    if name == "CodeBlock" { return .CodeBlock }
+    if name == "Markdown" { return .Markdown }
     if name == "Spacer" { return .Spacer }
     .Unknown
 }
@@ -37,9 +49,15 @@ pub fn element_kind_name(kind: ElementKind) -> str {
         .Row => "Row"
         .Stack => "Stack"
         .Grid => "Grid"
+        .Scroll => "Scroll"
+        .Divider => "Divider"
         .Text => "Text"
         .Button => "Button"
+        .Link => "Link"
         .TextField => "TextField"
+        .CodeEditor => "CodeEditor"
+        .CodeBlock => "CodeBlock"
+        .Markdown => "Markdown"
         .Spacer => "Spacer"
         .Unknown => "Unknown"
     }
@@ -122,6 +140,12 @@ pub struct StyleSpec {
     pub hover_color_rgba: u32 = 0
     pub has_pressed_fill: bool = false
     pub pressed_fill_rgba: u32 = 0
+    pub is_mono: bool = false
+    pub margin_x_auto: bool = false
+    pub transform_upper: bool = false
+    pub has_hover_border: bool = false
+    pub hover_border_rgba: u32 = 0
+    pub dir_column: bool = false
 }
 
 pub struct HemoNode {
@@ -230,6 +254,7 @@ pub struct HemoDiagnostic {
 /// Unified message type emitted by projected Blood UI widgets back to the Hemoglyph host.
 pub enum HemoMsg {
     Click { action_id: str }
+    Navigate { href: str }
     TextChange { action_id: str, value: str }
     TextSubmit { action_id: str, value: str }
     WorkerWake

@@ -1,0 +1,865 @@
+// Landing page for grapheme-lang.org, in the syntax adopted 2026-12-17.
+// Consts are inlined. Theme tokens stay references. Named styles, view
+// parameters, slots, fluid lengths, and below() are the forms this page shows.
+// Interactive LiveRun panels compile and execute real Grapheme programs in-tab
+// via the `browser.run_grapheme` host capability.
+
+struct LinkItem {
+  label: String
+  href: String
+}
+
+struct TraceStep {
+  id: String
+  num: String
+  function_name: String
+  op: String
+  ok: Bool
+}
+
+struct RunResult {
+  ok: Bool
+  phase: String
+  status_label: String
+  artifact_id: String
+  steps_summary: String
+  final_state: String
+  message: String
+  tail_steps: [TraceStep]
+}
+
+const FONT_SANS = "IBM Plex Sans"
+const FONT_MONO = "IBM Plex Mono"
+
+theme SiteTheme {
+  paper: "#f5f2ea"
+  ink: "#1f3528"
+  ink_muted: "#4f6656"
+  ink_faint: "#6d8274"
+  line: "#1f352824"
+  panel: "#171614"
+  panel_well: "#1e1d1a"
+  panel_line: "#2c2a27"
+  trace_ok: "#a8d5b3"
+  trace_meta: "#8e9a91"
+  trace_dim: "#626c65"
+  trace_ink: "#ece8df"
+  trace_warn: "#e8a07a"
+  on_ink: "#f5f2ea"
+  on_hover: "#f5f2ea"
+  hover_fill: "#172a1f"
+  dark {
+    paper: "#141a16"
+    ink: "#ece8df"
+    ink_muted: "#b7c4b8"
+    ink_faint: "#8e9a91"
+    line: "#ece8df2e"
+    panel: "#0e1210"
+    panel_well: "#171614"
+    panel_line: "#26312a"
+    on_ink: "#141a16"
+    hover_fill: "#24352b"
+  }
+}
+
+style NavLink {
+  size: 0.88rem
+  weight: medium
+  color: SiteTheme.ink_muted
+  decoration: none
+  hover { color: SiteTheme.ink }
+}
+
+style PrimaryLink {
+  width: hug
+  padding: { x: 1.1rem, y: 0.7rem }
+  radius: 2
+  border: { width: 1, color: SiteTheme.ink }
+  decoration: none
+  fill: SiteTheme.ink
+  color: SiteTheme.on_ink
+  size: 0.92rem
+  weight: medium
+  hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_hover }
+}
+
+style RunActionBtn {
+  padding: 0
+  border: { width: 0, color: SiteTheme.panel_well }
+  fill: SiteTheme.panel_well
+  color: SiteTheme.trace_ink
+  font: FONT_MONO
+  size: 0.7rem
+  weight: regular
+  hover { color: SiteTheme.trace_ok }
+}
+
+state Site {
+  menu_open: Bool = false
+  hero_runs: Int = 0
+  refusal_runs: Int = 0
+  hero_source: String = "import core from \"grapheme/core\"\n\nstruct Release {\n  service: String\n  step: Float\n  status: String\n}\n\nglyph Main { Rollout }\n\nquery Rollout on Any -> Release {\n  Release { service: \"checkout\", step: 0.0, status: \"ramping\" }\n  |> Ramp\n}\n\niterator Ramp on Release -> Release @core_default @loop(max: 10, merge: \"replace\") {\n  match $state.status {\n    case complete => return\n    default => Advance\n  }\n}\n\nmutation Advance on Release -> Release @core_default {\n  inc_field(field: \"step\")\n  |> if $state.step >= 3.0 then set { status: \"complete\" } else set { status: \"ramping\" }\n}\n"
+  refusal_source: String = "import http from \"grapheme/http\"\n\nquery NeedsHttp {\n  http.get(url: \"https://example.com\")\n}\n"
+  hero: RunResult = {
+    ok: true,
+    phase: "ok",
+    status_label: "ok",
+    artifact_id: "",
+    steps_summary: "15 steps",
+    final_state: "{\n  \"service\": \"checkout\",\n  \"status\": \"complete\",\n  \"step\": 3\n}",
+    message: "",
+    tail_steps: [
+      { id: "ssr-5", num: "06", function_name: "Advance", op: "core.inc_field", ok: true },
+      { id: "ssr-6", num: "07", function_name: "Advance", op: "flow.if", ok: true },
+      { id: "ssr-7", num: "08", function_name: "Ramp", op: "flow.match", ok: true },
+      { id: "ssr-8", num: "09", function_name: "Advance", op: "core.inc_field", ok: true },
+      { id: "ssr-9", num: "10", function_name: "Advance", op: "flow.if", ok: true },
+      { id: "ssr-10", num: "11", function_name: "Ramp", op: "flow.match", ok: true },
+      { id: "ssr-11", num: "12", function_name: "Advance", op: "core.inc_field", ok: true },
+      { id: "ssr-12", num: "13", function_name: "Advance", op: "flow.if", ok: true },
+      { id: "ssr-13", num: "14", function_name: "Ramp", op: "flow.match", ok: true },
+      { id: "ssr-14", num: "15", function_name: "Ramp", op: "flow.return", ok: true }
+    ]
+  }
+  refusal: RunResult = {
+    ok: false,
+    phase: "refused",
+    status_label: "refused · step 01",
+    artifact_id: "",
+    steps_summary: "1 step",
+    final_state: "",
+    message: "capability 'http.get' is outside the Wasm stdlib profile; host must provide grapheme.runtime.host.v1::call.capability",
+    tail_steps: [
+      { id: "ssr-ref-0", num: "01", function_name: "NeedsHttp", op: "http.get", ok: false }
+    ]
+  }
+  nav: [LinkItem] = [
+    { label: "Docs", href: "/docs/why-grapheme" },
+    { label: "Tutorials", href: "/docs/tutorials" },
+    { label: "Playground", href: "/playground" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+  learn: [LinkItem] = [
+    { label: "Why Grapheme", href: "/docs/why-grapheme" },
+    { label: "Quickstart", href: "/docs/quickstart" },
+    { label: "Language tour", href: "/docs/language-tour" },
+    { label: "Capabilities", href: "/docs/capabilities" },
+    { label: "Tutorials", href: "/docs/tutorials" }
+  ]
+  tools: [LinkItem] = [
+    { label: "Playground", href: "/playground" },
+    { label: "Releases", href: "https://github.com/EntasisLabs/grapheme/releases" },
+    { label: "VS Code", href: "https://github.com/EntasisLabs/grapheme/tree/main/extensions/grapheme-vscode" },
+    { label: "Changelog", href: "https://github.com/EntasisLabs/grapheme/blob/main/CHANGELOG.md" }
+  ]
+  design: [LinkItem] = [
+    { label: "grapheme-ui", href: "https://github.com/EntasisLabs/grapheme-ui" },
+    { label: "RFCs", href: "https://github.com/EntasisLabs/grapheme/tree/main/docs/internal/rfc" },
+    { label: "Architecture", href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/internal/architecture.md" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+}
+
+mutation ToggleMenu on Site {
+  apply { menu_open: !$menu_open }
+}
+
+task RunHero on Site {
+  browser.run_grapheme(source: $hero_source, args: "")
+  apply { hero: $current, hero_runs: $hero_runs + 1 }
+}
+
+task RunRefusal on Site {
+  browser.run_grapheme(source: $refusal_source, args: "")
+  apply { refusal: $current, refusal_runs: $refusal_runs + 1 }
+}
+
+task Init on Site {
+  browser.run_grapheme(source: $hero_source, args: "")
+  apply { hero: $current, hero_runs: $hero_runs + 1 }
+  browser.run_grapheme(source: $refusal_source, args: "")
+  apply { refusal: $current, refusal_runs: $refusal_runs + 1 }
+}
+
+view LinkList(heading: String, items: [LinkItem]) {
+  col: Column {
+    style { width: fill, gap: 0.3rem, align: stretch }
+    title: Text(content: heading, role: "overline") {
+      style {
+        size: 0.72rem
+        weight: medium
+        color: SiteTheme.ink_muted
+        letter_spacing: 0.06
+        transform: uppercase
+        margin: { bottom: 0.2rem }
+      }
+    }
+    for item in items key item.label {
+      Link(label: item.label, href: item.href) {
+        style NavLink
+        style { size: 0.9rem, weight: regular }
+      }
+    }
+  }
+}
+
+view PageSection(eyebrow: String = "") {
+  slot body
+  section: Column {
+    style {
+      width: fill
+      align: stretch
+      padding: { bottom: clamp(3rem, 8vh, 5.5rem) }
+    }
+    rule: Divider { style { margin: { y: 0 } } }
+    content: Column {
+      style {
+        width: fill
+        align: stretch
+        padding: { top: clamp(2.5rem, 6vh, 4rem) }
+        gap: 1.25rem
+      }
+      if eyebrow != "" {
+        label: Text(content: eyebrow, role: "overline") {
+          style {
+            size: 0.74rem
+            weight: medium
+            color: SiteTheme.ink_muted
+            letter_spacing: 0.06
+            transform: uppercase
+          }
+        }
+      }
+      body
+    }
+  }
+}
+
+view SiteNav on Site {
+  header: Column {
+    style { width: fill, align: stretch, fill: SiteTheme.paper, position: sticky, top: 0 }
+    inner: Row {
+      style {
+        width: fill
+        height: 3.5rem
+        align: center
+        justify: space_between
+        gap: 1rem
+        padding: { x: clamp(1rem, 4vw, 3rem) }
+        max: { width: 76rem }
+        margin: { x: auto }
+      }
+      brand: Link(href: "/", label: "grapheme home") {
+        style { decoration: none }
+        row: Row {
+          style { gap: 0.55rem, align: center }
+          mark: Stack {
+            style {
+              width: 1.5rem
+              height: 1.5rem
+              fill: SiteTheme.ink
+              radius: 2
+              align: center
+              justify: center
+            }
+            sigil: Text(content: "|>", role: "code") {
+              style {
+                font: FONT_MONO
+                size: 0.7rem
+                weight: semibold
+                color: SiteTheme.on_ink
+                line_height: 1
+              }
+            }
+          }
+          name: Text(content: "grapheme", role: "label") {
+            style {
+              font: FONT_SANS
+              size: 1rem
+              weight: semibold
+              letter_spacing: -0.01
+              color: SiteTheme.ink
+            }
+          }
+        }
+      }
+      menu: Button(label: if menu_open then "Close" else "Menu", variant: "quiet") {
+        on click: ToggleMenu
+        style {
+          visible: false
+          below(720) { visible: true }
+          min: { height: 2.25rem }
+          padding: { x: 0.8rem, y: 0.35rem }
+          radius: 2
+          border: { width: 1, color: SiteTheme.line }
+          color: SiteTheme.ink
+          size: 1rem
+          weight: medium
+        }
+      }
+      nav: Row {
+        style {
+          gap: 1.5rem
+          align: center
+          below(720) { visible: false }
+        }
+        for item in nav key item.label {
+          Link(label: item.label, href: item.href) { style NavLink }
+        }
+      }
+    }
+    if menu_open {
+      drawer: Column {
+        style {
+          visible: false
+          below(720) { visible: true }
+          width: fill
+          align: stretch
+          padding: { top: 0.25rem, bottom: 0.75rem, x: 1.25rem }
+          fill: SiteTheme.paper
+        }
+        for item in nav key item.label {
+          Link(label: item.label, href: item.href) {
+            style {
+              size: 1rem
+              weight: medium
+              color: SiteTheme.ink
+              decoration: none
+              padding: { y: 0.8rem }
+            }
+          }
+        }
+      }
+    }
+    rule: Divider { style { margin: { y: 0 } } }
+  }
+}
+
+view Hero on Site {
+  section: Column {
+    style {
+      width: fill
+      align: stretch
+      padding: { top: clamp(2.5rem, 7vh, 4.5rem), bottom: clamp(1.5rem, 3.5vh, 2.25rem) }
+      below(600) { padding: { top: 1.75rem, bottom: clamp(1.5rem, 3.5vh, 2.25rem) } }
+    }
+    title: Text(content: "A typed language for governed workflows, reactive UI, and full-stack apps.", role: "title") {
+      style {
+        font: FONT_SANS
+        size: clamp(1.75rem, 3vw, 2.5rem)
+        weight: semibold
+        line_height: 1.15
+        letter_spacing: -0.02
+        color: SiteTheme.ink
+        max: { width: 34ch }
+      }
+    }
+    lede: Text(content: "Compiles to a verified artifact. Runs one recorded step at a time. Calls only what the host has granted — native, WASI, or in your browser. This page itself is written in Grapheme.", role: "reading") {
+      style {
+        font: FONT_SANS
+        size: 1.05rem
+        line_height: 1.55
+        color: SiteTheme.ink_muted
+        max: { width: 60ch }
+        margin: { top: 1.1rem, bottom: 1.6rem }
+        below(600) { size: 1rem }
+      }
+    }
+    cta: Row {
+      style { gap: 1.4rem, align: center, wrap: true }
+      play: Link(label: "Open the playground", href: "/playground") {
+        style PrimaryLink
+      }
+      quiet: Link(label: "Install the CLI →", href: "/docs/quickstart") {
+        style NavLink
+        style { size: 0.92rem }
+      }
+    }
+  }
+}
+
+view ReleaseRun on Site {
+  section: Column(label: "Live run") {
+    style { width: fill, align: stretch, padding: { bottom: clamp(3rem, 8vh, 5.5rem) } }
+    panel: Row {
+      style {
+        width: fill
+        align: stretch
+        fill: SiteTheme.panel
+        radius: 2
+        below(760) { direction: column }
+      }
+      source: CodeBlock(
+        title: "release.gr",
+        language: "grapheme",
+        code: hero_source
+      ) {
+        style { width: fill, fill: SiteTheme.panel, radius: 0 }
+      }
+      run: Column {
+        style {
+          width: 24rem
+          below(760) { width: fill }
+          fill: SiteTheme.panel_well
+          align: stretch
+          gap: 0
+        }
+        head: Row {
+          style {
+            width: fill
+            justify: space_between
+            align: center
+            gap: 0.75rem
+            wrap: true
+            padding: { x: 1.1rem, y: 0.55rem }
+            border: { width: 1, color: SiteTheme.panel_line }
+          }
+          status: Text(content: hero.status_label, role: "label") {
+            style {
+              font: FONT_MONO
+              size: 0.7rem
+              weight: medium
+              letter_spacing: 0.06
+              color: if hero.ok then SiteTheme.trace_ok else SiteTheme.trace_warn
+            }
+          }
+          meta: Text(content: hero.steps_summary, role: "caption") {
+            style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_meta }
+          }
+        }
+        trace: Column(label: "execution trace") {
+          style {
+            width: fill
+            align: stretch
+            padding: { top: 0.55rem, bottom: 0.45rem }
+            gap: 0.12rem
+          }
+          for step in hero.tail_steps key step.id {
+            row: Row {
+              style {
+                width: fill
+                align: center
+                justify: space_between
+                gap: 0.75rem
+                padding: { x: 1.1rem, y: 0.08rem }
+              }
+              left: Row {
+                style { gap: 0.75rem, align: center }
+                idx: Text(content: step.num, role: "code") {
+                  style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_dim }
+                }
+                fn_name: Text(content: step.function_name, role: "code") {
+                  style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_ink }
+                }
+              }
+              op: Text(content: step.op, role: "code") {
+                style {
+                  font: FONT_MONO
+                  size: 0.74rem
+                  color: if step.ok then SiteTheme.trace_meta else SiteTheme.trace_warn
+                }
+              }
+            }
+          }
+        }
+        state_box: Column {
+          style {
+            width: fill
+            align: stretch
+            padding: { top: 0.75rem, bottom: 0.9rem, x: 1.1rem }
+            gap: 0.4rem
+            border: { width: 1, color: SiteTheme.panel_line }
+          }
+          label: Text(content: if hero.ok then "Final state" else "Runtime", role: "overline") {
+            style { font: FONT_MONO, size: 0.66rem, color: SiteTheme.trace_dim, letter_spacing: 0.08, transform: uppercase }
+          }
+          if hero.ok {
+            result: Text(content: hero.final_state, role: "code") {
+              style { font: FONT_MONO, size: 0.78rem, line_height: 1.55, color: SiteTheme.trace_ink, whitespace: pre }
+            }
+          }
+          if !hero.ok {
+            err: Text(content: hero.message, role: "code") {
+              style { font: FONT_MONO, size: 0.78rem, line_height: 1.55, color: SiteTheme.trace_warn, whitespace: pre_wrap }
+            }
+          }
+        }
+        foot: Row {
+          style {
+            width: fill
+            justify: space_between
+            align: center
+            wrap: true
+            gap: 0.5rem
+            padding: { x: 1.1rem, y: 0.55rem }
+          }
+          if hero.artifact_id != "" {
+            artifact: Text(content: "artifact " + hero.artifact_id, role: "code") {
+              style { font: FONT_MONO, size: 0.68rem, color: SiteTheme.trace_meta }
+            }
+          }
+          actions: Row {
+            style { gap: 1.1rem, align: center }
+            rerun: Button(label: "run again", variant: "quiet") {
+              on click: RunHero
+              style RunActionBtn
+            }
+            edit: Link(label: "edit in playground →", href: "/playground?example=rollout") {
+              style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_ink, decoration: none, hover { color: SiteTheme.trace_ok } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+view Refusal on Site {
+  refusal: PageSection {
+    body: Grid(columns: [1, 1.3]) {
+      style {
+        width: fill
+        gap: clamp(1.5rem, 4vw, 3.5rem)
+        align: start
+        below(1000) { columns: [1] }
+      }
+      copy: Column {
+        style { width: fill, gap: 0.8rem, align: stretch }
+        eyebrow: Text(content: "Fails closed", role: "overline") {
+          style {
+            size: 0.74rem
+            weight: medium
+            color: SiteTheme.ink_muted
+            letter_spacing: 0.06
+            transform: uppercase
+          }
+        }
+        heading: Text(content: "Call a module the host didn't grant, and the run stops there.", role: "heading") {
+          style {
+            font: FONT_SANS
+            size: clamp(1.25rem, 2vw, 1.6rem)
+            weight: semibold
+            line_height: 1.15
+            letter_spacing: -0.02
+            color: SiteTheme.ink
+            max: { width: 30ch }
+          }
+        }
+        detail: Markdown(content: "This host grants only the Wasm stdlib. `http.get` compiles, then is refused at step 01.") {
+          style {
+            color: SiteTheme.ink_muted
+            max: { width: 46ch }
+            margin: { top: 0.2rem }
+          }
+        }
+      }
+      run: Column {
+        style { width: fill, align: stretch, fill: SiteTheme.panel, radius: 2 }
+        source: CodeBlock(
+          title: "needs-http.gr",
+          language: "grapheme",
+          code: refusal_source
+        ) {
+          style { width: fill, fill: SiteTheme.panel, radius: 0 }
+        }
+        well: Column {
+          style { width: fill, align: stretch, fill: SiteTheme.panel_well, gap: 0 }
+          head: Row {
+            style {
+              width: fill
+              justify: space_between
+              align: center
+              gap: 0.75rem
+              padding: { x: 1.1rem, y: 0.55rem }
+              border: { width: 1, color: SiteTheme.panel_line }
+            }
+            status: Text(content: refusal.status_label, role: "label") {
+              style { font: FONT_MONO, size: 0.7rem, weight: medium, letter_spacing: 0.06, color: SiteTheme.trace_warn }
+            }
+            meta: Text(content: refusal.steps_summary, role: "caption") {
+              style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_meta }
+            }
+          }
+          trace: Column(label: "refusal trace") {
+            style { width: fill, align: stretch, padding: { top: 0.55rem, bottom: 0.45rem } }
+            for step in refusal.tail_steps key step.id {
+              row: Row {
+                style {
+                  width: fill
+                  align: center
+                  justify: space_between
+                  gap: 0.75rem
+                  padding: { x: 1.1rem, y: 0.08rem }
+                }
+                left: Row {
+                  style { gap: 0.75rem, align: center }
+                  idx: Text(content: step.num, role: "code") {
+                    style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_dim }
+                  }
+                  fn_name: Text(content: step.function_name, role: "code") {
+                    style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_ink }
+                  }
+                }
+                op: Text(content: step.op, role: "code") {
+                  style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_warn }
+                }
+              }
+            }
+          }
+          state_box: Column {
+            style {
+              width: fill
+              align: stretch
+              padding: { top: 0.75rem, bottom: 0.9rem, x: 1.1rem }
+              gap: 0.4rem
+              border: { width: 1, color: SiteTheme.panel_line }
+            }
+            label: Text(content: "Runtime", role: "overline") {
+              style { font: FONT_MONO, size: 0.66rem, color: SiteTheme.trace_dim, letter_spacing: 0.08, transform: uppercase }
+            }
+            message: Text(content: refusal.message, role: "code") {
+              style { font: FONT_MONO, size: 0.78rem, line_height: 1.55, color: SiteTheme.trace_warn, whitespace: pre_wrap }
+            }
+          }
+          foot: Row {
+            style {
+              width: fill
+              justify: space_between
+              align: center
+              wrap: true
+              gap: 0.5rem
+              padding: { x: 1.1rem, y: 0.55rem }
+            }
+            if refusal.artifact_id != "" {
+              artifact: Text(content: "artifact " + refusal.artifact_id, role: "code") {
+                style { font: FONT_MONO, size: 0.68rem, color: SiteTheme.trace_meta }
+              }
+            }
+            actions: Row {
+              style { gap: 1.1rem, align: center }
+              rerun: Button(label: "run again", variant: "quiet") {
+                on click: RunRefusal
+                style RunActionBtn
+              }
+              edit: Link(label: "edit in playground →", href: "/playground?example=policy") {
+                style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_ink, decoration: none, hover { color: SiteTheme.trace_ok } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+view Platform on Site {
+  platform: PageSection {
+    body: Grid(columns: [1, 1.3]) {
+      style {
+        width: fill
+        gap: clamp(1.5rem, 4vw, 3.5rem)
+        align: start
+        below(1000) { columns: [1] }
+      }
+      copy: Column {
+        style { width: fill, gap: 0.8rem, align: stretch }
+        eyebrow: Text(content: "UI & external capabilities", role: "overline") {
+          style {
+            size: 0.74rem
+            weight: medium
+            color: SiteTheme.ink_muted
+            letter_spacing: 0.06
+            transform: uppercase
+          }
+        }
+        heading: Text(content: "Renderer-free UI and mounted capabilities — zero core bloat.", role: "heading") {
+          style {
+            font: FONT_SANS
+            size: clamp(1.25rem, 2vw, 1.6rem)
+            weight: semibold
+            line_height: 1.15
+            letter_spacing: -0.02
+            color: SiteTheme.ink
+            max: { width: 30ch }
+          }
+        }
+        detail: Markdown(content: "Reactive `state`, `view`, `theme`, `style`, and `below()` stay portable data in core. Domain toolkits mount via `grapheme.capability/v1` — `grapheme install serve` ships file-based routing, single-pass SSR, slim MIR hydration, and typed async server actions with fail-closed CSRF and policy gates.") {
+          style {
+            color: SiteTheme.ink_muted
+            max: { width: 46ch }
+            margin: { top: 0.2rem }
+          }
+        }
+      }
+      showcase: Column {
+        style { width: fill, align: stretch, fill: SiteTheme.panel, radius: 2 }
+        install_cmd: CodeBlock(
+          title: "terminal",
+          language: "bash",
+          code: "grapheme install serve\ngrapheme serve init my-site --template fullstack\ngrapheme serve my-site --dev\n"
+        ) {
+          style { width: fill, fill: SiteTheme.panel, radius: 0 }
+        }
+        well: Column {
+          style { width: fill, align: stretch, fill: SiteTheme.panel_well, gap: 0 }
+          manifest: CodeBlock(
+            title: "grapheme.toml",
+            language: "toml",
+            code: "[project]\nname = \"my-site\"\n\n[capabilities.serve]\nallow = [\n  \"net.listen:127.0.0.1:*\",\n  \"fs.read:./\",\n  \"fs.watch:./routes\",\n  \"fs.watch:./public\",\n  \"compiler.compile\",\n]\n"
+          ) {
+            style { width: fill, fill: SiteTheme.panel_well, radius: 0 }
+          }
+          foot: Row {
+            style {
+              width: fill
+              justify: space_between
+              align: center
+              wrap: true
+              gap: 0.5rem
+              padding: { x: 1.1rem, y: 0.55rem }
+              border: { width: 1, color: SiteTheme.panel_line }
+            }
+            note: Text(content: "no Rust or Wasm toolchain required", role: "code") {
+              style { font: FONT_MONO, size: 0.68rem, color: SiteTheme.trace_meta }
+            }
+            links: Row {
+              style { gap: 1.1rem, align: center }
+              caps_link: Link(label: "capabilities docs →", href: "/docs/capabilities") {
+                style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_ink, decoration: none, hover { color: SiteTheme.trace_ok } }
+              }
+              ui_link: Link(label: "grapheme-ui", href: "https://github.com/EntasisLabs/grapheme-ui") {
+                style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_ink, decoration: none, hover { color: SiteTheme.trace_ok } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+view NextStep on Site {
+  section: Column {
+    style {
+      width: fill
+      align: stretch
+      padding: { bottom: clamp(3rem, 8vh, 5.5rem) }
+    }
+    rule: Divider { style { margin: { y: 0 } } }
+    content: Column {
+      style {
+        width: fill
+        align: stretch
+        padding: { top: clamp(2.5rem, 6vh, 4rem) }
+        gap: 1.3rem
+      }
+      heading: Text(content: "Next: try it in your browser, or install the CLI.", role: "heading") {
+        style {
+          font: FONT_SANS
+          size: clamp(1.25rem, 2vw, 1.6rem)
+          weight: semibold
+          line_height: 1.15
+          letter_spacing: -0.02
+          color: SiteTheme.ink
+          max: { width: 38ch }
+        }
+      }
+      play: Link(label: "Open the playground", href: "/playground?example=rollout") {
+        style PrimaryLink
+      }
+      install: Column {
+        style { width: fill, gap: 0.45rem, align: stretch }
+        label: Text(content: "CLI · crates.io or prebuilt binaries on GitHub Releases", role: "caption") {
+          style { size: 0.85rem, color: SiteTheme.ink_muted }
+        }
+        command: Text(content: "cargo install grapheme-cli --locked", role: "code") {
+          style { font: FONT_MONO, size: 0.82rem, color: SiteTheme.ink, whitespace: pre_wrap }
+        }
+        links: Row {
+          style { gap: 1.25rem, align: center, wrap: true, margin: { top: 0.15rem } }
+          docs: Link(label: "Quickstart →", href: "/docs/quickstart") {
+            style { size: 0.85rem, weight: medium, color: SiteTheme.ink, decoration: none }
+          }
+          caps: Link(label: "Capabilities →", href: "/docs/capabilities") {
+            style { size: 0.85rem, weight: medium, color: SiteTheme.ink, decoration: none }
+          }
+          releases: Link(label: "GitHub Releases", href: "https://github.com/EntasisLabs/grapheme/releases") {
+            style { size: 0.85rem, weight: medium, color: SiteTheme.ink, decoration: none }
+          }
+        }
+      }
+    }
+  }
+}
+
+view SiteFoot on Site {
+  footer: Column {
+    style {
+      width: fill
+      max: { width: 76rem }
+      margin: { x: auto }
+      align: stretch
+      fill: SiteTheme.paper
+      padding: { bottom: 2rem, x: clamp(1rem, 4vw, 3rem) }
+      below(600) { padding: { bottom: 1.75rem, x: clamp(1rem, 4vw, 3rem) } }
+      gap: 2rem
+    }
+    rule: Divider { style { margin: { y: 0 } } }
+    cols: Grid(columns: [1.4, 1, 1, 1]) {
+      style {
+        width: fill
+        padding: { top: 0.5rem }
+        gap: 2rem
+        align: start
+        below(800) { columns: [1, 1] }
+        below(600) { columns: [1], gap: 1.25rem, padding: { top: 0 } }
+      }
+      brand: Column {
+        style { width: fill, gap: 0.5rem, align: stretch }
+        name: Text(content: "grapheme", role: "label") {
+          style { font: FONT_SANS, size: 1rem, weight: semibold, letter_spacing: -0.01, color: SiteTheme.ink }
+        }
+        blurb: Text(content: "Governed workflows, reactive UI, and mounted capabilities. Apache-2.0. Entasis Labs.", role: "reading") {
+          style { size: 0.9rem, color: SiteTheme.ink_muted, max: { width: 24rem } }
+        }
+      }
+      learn_col: LinkList(heading: "Learn", items: learn)
+      tools_col: LinkList(heading: "Use", items: tools)
+      design_col: LinkList(heading: "Design", items: design)
+    }
+    fine: Text(content: "v0.14 · written in Grapheme; the playground runs grapheme-wasm in your browser.", role: "caption") {
+      style { size: 0.78rem, color: SiteTheme.ink_muted, opacity: 0.8 }
+    }
+  }
+}
+
+view LandingView on Site {
+  page: Scroll {
+    style { width: fill }
+    shell: Column {
+      style { width: fill, align: center, fill: SiteTheme.paper }
+      header: SiteNav
+      main: Column {
+        style {
+          width: fill
+          max: { width: 76rem }
+          min: { height: 100vh - 3.5rem - 5rem }
+          margin: { x: auto }
+          align: stretch
+          padding: { x: clamp(1rem, 4vw, 3rem) }
+        }
+        section_hero: Hero
+        section_release: ReleaseRun
+        section_refusal: Refusal
+        section_platform: Platform
+        section_next: NextStep
+      }
+      footer: SiteFoot
+    }
+  }
+}
+
+glyph LandingApp on Site theme SiteTheme {
+  expose ToggleMenu, Init, RunHero, RunRefusal
+  LandingView
+}

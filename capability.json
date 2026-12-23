@@ -31,6 +31,11 @@
       "id": "form",
       "summary": "Multi-layout application showcasing Column, Row, Stack, Grid, TextField, and themes",
       "dir": "templates/form"
+    },
+    {
+      "id": "site",
+      "summary": "Full grapheme-lang.org desktop app (Landing, Docs, Live Playground, 404) rendered natively in Blood UI",
+      "dir": "templates/site"
     }
   ]
 }
