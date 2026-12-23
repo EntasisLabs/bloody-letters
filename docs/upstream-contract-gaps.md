@@ -71,3 +71,18 @@ Hemoglyph operates entirely within `EntasisLabs/bloody-letters` without modifyin
 - **Upstream location:** `grapheme/crates/grapheme-runtime/src/store_session.rs:1430-1455` (`StoreSession::evaluate_node`).
 - **Observed behavior:** The Grapheme compiler lowers parameterized views and `$slot`/`$fills` into MIR, and `grapheme-ui` currently works around this with a pre-session MIR expander (`grapheme-ui/src/expand.rs`), whereas `StoreSession` itself evaluates parameterless subviews (such as `Footer` in `examples/view-counter.gr`) directly.
 - **Proposed upstream change:** Evaluate `MirView.params` and `$slot`/`$fills` directly inside `grapheme_runtime::StoreSession::evaluate_node` so every independent rendering backend inherits full view composition automatically without duplicating MIR expansion passes.
+
+---
+
+## 7. Blood Linux `pkg/ui` Cannot Compile Native Windows as an External `.Blood` Dependency (`anomalyco/blood#229`)
+
+- **Upstream locations (`anomalyco/blood` `v0.0.20`, commit `aca318dd`):**
+  - `compiler/emit/native/compile.blood:16-28` (`NATIVE_EXTERNAL_NO_ASM_FLAGS = ["-fno-gnu-inline-asm", "-fno-asm-blocks", "-fno-autolink"]`)
+  - `pkg/ui/linux/ui_linux.h:73-75` (`UI_LINUX_DEP_LIB(lib)` expands to GNU `__asm__(".section .deplibs,...")`)
+  - `pkg/ui/linux/shell_linux.c:12-19`, `wgpu_linux.c:29,1821-1823`, `protocols_linux.c:6`, `a11y_linux.c:10`
+- **Observed behavior:**
+  - Without Linux desktop `-dev` headers (`libwayland-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libfreetype-dev`, `libharfbuzz-dev`, `libfontconfig-dev`) and `wgpu-native` v29, `ui_linux.h` compiles fail-closed headless stubs (`UI_LINUX_HAS_SHELL=0`, `UI_LINUX_HAS_WGPU=0`, `UI_LINUX_HAS_TEXT=0`), so `grapheme hemoglyph run` exits `2` (`ui linux: built without Wayland/XCB/xkbcommon headers; native window host unavailable`) while `--headless` works.
+  - When all Linux desktop `-dev` headers, Clang 20, and `wgpu-native` v29 are installed, Blood compiles `Dep { name: "ui", source: .Blood }` as an external package (`external: true`) and appends `-fno-gnu-inline-asm`, causing Clang to fail on `pkg/ui/linux/shell_linux.c:12` with `error: GNU-style inline assembly is disabled` on `UI_LINUX_DEP_LIB("wayland-client")`.
+  - Additionally, `compiler/emit/native/probe/external.blood:544` rejects `-I` header paths outside `ui`'s package root unless `wgpu-native` is installed under `/usr/local/{include/webgpu,lib}` or `BLOOD_CC` lives inside `<wgpu-prefix>/bin/` (`compiler/emit/native/probe/paths.blood:366-374`).
+- **Status:** Tracked upstream in [anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229) (and header-free `dlopen` fallback in [anomalyco/blood#2277](https://github.com/anomalyco/blood/issues/2277)). Once Blood ships a fix, `bloody-letters` will enable full Linux native window builds in CI and releases (bundling `libwgpu_native.so` with `$ORIGIN/lib` rpath and verifying both `xvfb-run` native windows and `--headless`).
+

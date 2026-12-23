@@ -69,6 +69,10 @@ grapheme hemoglyph run --headless
 grapheme hemoglyph build --emit-blood
 ```
 
+> **Platform status (`v0.1.0`):**
+> - **macOS (`arm64`):** Native GPU window (AppKit + Metal) and `--headless` supported.
+> - **Linux (`x86_64`):** `--headless`, `init`, `build`, and `--emit-blood` work out of the box. Native Linux windows (`grapheme hemoglyph run` without `--headless`) are currently blocked upstream by [anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229) (Blood's external-package `-fno-gnu-inline-asm` flag rejects `UI_LINUX_DEP_LIB`'s `__asm__` in `pkg/ui/linux/ui_linux.h` whenever Linux Wayland/XCB/wgpu headers are present). See [docs/upstream-contract-gaps.md](docs/upstream-contract-gaps.md#7-blood-linux-pkgui-cannot-compile-native-windows-as-an-external-blood-dependency-anomalycoblood229).
+
 ## MVP Capabilities
 
 - **Layouts:** `Column`, `Row`, `Stack`, `Grid` (fractional `columns: [Float]`), `Spacer`
