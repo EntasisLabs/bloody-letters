@@ -293,7 +293,7 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
         }
 
         if pump_session_turn(sess, mut state) {
-            runner.wake_now()
+            runner.invalidate_all()
         }
     }
     0
