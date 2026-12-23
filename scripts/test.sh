@@ -4,6 +4,11 @@ set -euo pipefail
 
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 
+echo "=== 0. C11 ABI header layout check ==="
+CC_BIN="${BLOOD_CC:-clang}"
+"$CC_BIN" -std=c11 -Wall -Wextra -Werror -fsyntax-only "$ROOT_DIR/include/abi_check.c"
+echo "ok: include/hemoglyph_abi.h C11 layout assertions"
+
 echo "=== 1. Blood check & headless tests ==="
 (
   cd "$ROOT_DIR/blood"
