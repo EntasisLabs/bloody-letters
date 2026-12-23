@@ -244,3 +244,149 @@ test "dev error overlay renders without destroying mounted UI" {
     assert ov_rect.h > 0.0
     assert inc_rect.h > 0.0
 }
+
+test "SiteNav space_between pushes nav links right and transparent links stay clear" {
+    let brand_txt = HemoNode {
+        index: 0, key: "Nav/brand/name", prim_name: "Text", kind: .Text, role: "label"
+        props: [NamedProp { name: "content", val: .Str { v: "grapheme" } }]
+        events: [], has_style: false, style: StyleSpec {}, children: []
+    }
+    let brand = HemoNode {
+        index: 1, key: "Nav/brand", prim_name: "Link", kind: .Link, role: "link"
+        props: [NamedProp { name: "href", val: .Str { v: "/" } }, NamedProp { name: "label", val: .Str { v: "grapheme home" } }]
+        events: [], has_style: false, style: StyleSpec {}, children: [0]
+    }
+    let link_docs = HemoNode {
+        index: 2, key: "Nav/links/docs", prim_name: "Link", kind: .Link, role: "link"
+        props: [NamedProp { name: "label", val: .Str { v: "Docs" } }, NamedProp { name: "href", val: .Str { v: "/docs/why-grapheme" } }]
+        events: [], has_style: true, style: StyleSpec { has_color: true, color_rgba: 0x4F6656FF, has_hover_color: true, hover_color_rgba: 0x1F3528FF }
+        children: []
+    }
+    let link_gh = HemoNode {
+        index: 3, key: "Nav/links/gh", prim_name: "Link", kind: .Link, role: "link"
+        props: [NamedProp { name: "label", val: .Str { v: "GitHub" } }, NamedProp { name: "href", val: .Str { v: "https://github.com/EntasisLabs/grapheme" } }]
+        events: [], has_style: true, style: StyleSpec { has_color: true, color_rgba: 0x4F6656FF }
+        children: []
+    }
+    // Note: nav Row has NO explicit width — must Hug so parent space_between pushes it to the right edge!
+    let nav_links = HemoNode {
+        index: 4, key: "Nav/links", prim_name: "Row", kind: .Row, role: "group"
+        props: [], events: [], has_style: true, style: StyleSpec { has_gap: true, gap: 24.0, has_align: true, align: 1 }
+        children: [2, 3]
+    }
+    let inner = HemoNode {
+        index: 5, key: "Nav/inner", prim_name: "Row", kind: .Row, role: "group"
+        props: [], events: [], has_style: true
+        style: StyleSpec { has_width: true, width: .Fill, has_height: true, height: .Px { px: 56.0 }, has_align: true, align: 1, has_justify: true, justify: 3 }
+        children: [1, 4]
+    }
+    let tree = HemoTree {
+        revision: 0, glyph: "NavApp", store: "S", theme_name: "SiteTheme", root_index: 5
+        nodes: [brand_txt, brand, link_docs, link_gh, nav_links, inner]
+    }
+
+    let host = HeadlessHost { tree: move tree, dark_mode: false }
+    let w = ui.Scene.open<HemoMsg>(128, 1200.0, 400.0)
+    let sh = ui.FakeShell {}
+    w.step_with(host, mut sh, ui.OutlineText {}, host_draw)
+
+    let brand_id = ui.key("__hemoglyph_root").child("Nav/inner").child("Nav/brand")
+    let docs_id = ui.key("__hemoglyph_root").child("Nav/inner").child("Nav/links").child("Nav/links/docs")
+    let .Some(b_rect) = w.rect_of(brand_id) else { assert false; return }
+    let .Some(d_rect) = w.rect_of(docs_id) else { assert false; return }
+    assert b_rect.x < 100.0
+    assert d_rect.x > 600.0
+}
+
+test "wrapping footer row stacks cleanly in narrow column and margins add vertical spacing" {
+    let lede = HemoNode {
+        index: 0, key: "Hero/lede", prim_name: "Text", kind: .Text, role: "reading"
+        props: [NamedProp { name: "content", val: .Str { v: "Lede copy" } }]
+        events: [], has_style: true
+        style: StyleSpec { has_margin: true, margin_top: 18.0, margin_bottom: 26.0 }
+        children: []
+    }
+    let art = HemoNode {
+        index: 1, key: "Foot/artifact", prim_name: "Text", kind: .Text, role: "code"
+        props: [NamedProp { name: "content", val: .Str { v: "artifact gph-bd2f0d771b52ab38" } }]
+        events: [], has_style: true, style: StyleSpec { is_mono: true, has_font_size: true, font_size: 11.0 }
+        children: []
+    }
+    let rerun = HemoNode {
+        index: 2, key: "Foot/actions/rerun", prim_name: "Button", kind: .Button, role: "button"
+        props: [NamedProp { name: "label", val: .Str { v: "run again" } }]
+        events: [EventBinding { event: "click", action_id: "Foot/actions/rerun#click@1" }]
+        has_style: true, style: StyleSpec { is_mono: true, has_font_size: true, font_size: 11.2, has_padding: true }
+        children: []
+    }
+    let edit = HemoNode {
+        index: 3, key: "Foot/actions/edit", prim_name: "Link", kind: .Link, role: "link"
+        props: [NamedProp { name: "label", val: .Str { v: "edit in playground ->" } }, NamedProp { name: "href", val: .Str { v: "/playground" } }]
+        events: [], has_style: true, style: StyleSpec { is_mono: true, has_font_size: true, font_size: 11.2 }
+        children: []
+    }
+    let actions = HemoNode {
+        index: 4, key: "Foot/actions", prim_name: "Row", kind: .Row, role: "group"
+        props: [], events: [], has_style: true, style: StyleSpec { has_gap: true, gap: 18.0 }
+        children: [2, 3]
+    }
+    let foot = HemoNode {
+        index: 5, key: "Foot", prim_name: "Row", kind: .Row, role: "group"
+        props: [], events: [], has_style: true
+        style: StyleSpec { has_width: true, width: .Fill, has_justify: true, justify: 3, has_gap: true, gap: 8.0, wrap: true, has_padding: true, pad_left: 18.0, pad_right: 18.0, pad_top: 8.0, pad_bottom: 8.0 }
+        children: [1, 4]
+    }
+    let panel = HemoNode {
+        index: 6, key: "Panel", prim_name: "Column", kind: .Column, role: "group"
+        props: [], events: [], has_style: true
+        style: StyleSpec { has_width: true, width: .Px { px: 384.0 } }
+        children: [0, 5]
+    }
+    let tree = HemoTree {
+        revision: 0, glyph: "WrapApp", store: "S", theme_name: "SiteTheme", root_index: 6
+        nodes: [lede, art, rerun, edit, actions, foot, panel]
+    }
+
+    let host = HeadlessHost { tree: move tree, dark_mode: false }
+    let w = ui.Scene.open<HemoMsg>(128, 1200.0, 600.0)
+    let sh = ui.FakeShell {}
+    w.step_with(host, mut sh, ui.OutlineText {}, host_draw)
+
+    let lede_id = ui.key("__hemoglyph_root").child("Panel").child("Hero/lede__m").child("Hero/lede")
+    let art_id = ui.key("__hemoglyph_root").child("Panel").child("Foot").child("Foot/artifact")
+    let act_id = ui.key("__hemoglyph_root").child("Panel").child("Foot").child("Foot/actions")
+    let .Some(l_rect) = w.rect_of(lede_id) else { assert false; return }
+    let .Some(a_rect) = w.rect_of(art_id) else { assert false; return }
+    let .Some(ac_rect) = w.rect_of(act_id) else { assert false; return }
+    // Lede has 16pt root pad + 18pt top margin = y >= 34pt
+    assert l_rect.y >= 33.0
+    // Foot wrapped so actions sit cleanly below artifact on a second line
+    assert ac_rect.y > a_rect.y
+}
+
+priv fn host_draw_chrome(s: HeadlessHost, mut v: ui.View<HemoMsg>) {
+    project_tree_with_chrome(s.tree, s.dark_mode, "CounterApp — Hemoglyph", true, s.error_banner, mut v)
+}
+
+test "native titlebar chrome reserves top bar and toggles theme on click" {
+    let host = HeadlessHost { tree: sample_counter_tree(0), dark_mode: false }
+    let w = ui.Scene.open<HemoMsg>(128, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+
+    w.step_with(host, mut sh, ui.OutlineText {}, host_draw_chrome)
+    let tb_id = ui.key("__hemoglyph_root").child("__hemoglyph_titlebar")
+    let tog_id = ui.key("__hemoglyph_root").child("__hemoglyph_titlebar").child("__hemoglyph_theme_toggle")
+    let body_id = ui.key("__hemoglyph_root").child("__hemoglyph_body")
+    let .Some(tb_rect) = w.rect_of(tb_id) else { assert false; return }
+    let .Some(tog_rect) = w.rect_of(tog_id) else { assert false; return }
+    let .Some(body_rect) = w.rect_of(body_id) else { assert false; return }
+    assert tb_rect.y == 0.0 && tb_rect.h >= 37.0
+    assert body_rect.y >= 39.0
+    assert !host.dark_mode
+
+    let cx = tog_rect.x + tog_rect.w * 0.5
+    let cy = tog_rect.y + tog_rect.h * 0.5
+    w.input_with(mut host, ui.Input.Down { x: cx, y: cy }, host_draw_chrome, host_on)
+    w.input_with(mut host, ui.Input.Up { x: cx, y: cy }, host_draw_chrome, host_on)
+    assert host.dark_mode
+}

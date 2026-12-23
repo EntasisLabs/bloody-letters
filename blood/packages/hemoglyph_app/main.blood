@@ -315,7 +315,18 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
     while runner.next(
         mut state,
         { s, mut sh =>
-            sh.window(.Main, s.window_title, 1200.0, 820.0)
+            let win_theme = if s.dark_mode { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+            sh.window_with(
+                .Main,
+                s.window_title,
+                ui.app.WindowSpec {
+                    kind: .Standard {
+                        initial_size: ui.app.Size.new(1200.0, 820.0)
+                        min: .Some(ui.app.Size.new(640.0, 480.0))
+                    }
+                    theme: win_theme
+                },
+            )
             sh.on_close(.Quit)
             sh.on_quit(.Quit)
             if wake_fd >= 0 {
@@ -326,7 +337,7 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
             }
         },
         { _win, s, mut v =>
-            hemoglyph.project_tree(s.tree, s.dark_mode, s.error_banner, mut v)
+            hemoglyph.project_tree_with_chrome(s.tree, s.dark_mode, s.window_title, true, s.error_banner, mut v)
         },
         { mut s, move msg, mut cmds =>
             handle_app_msg(mut s, move msg, mut cmds)

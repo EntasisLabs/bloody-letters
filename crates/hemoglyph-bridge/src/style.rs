@@ -36,6 +36,8 @@ pub const HEMO_STYLE_MARGIN_X_AUTO: u32 = 1 << 22;
 pub const HEMO_STYLE_TRANSFORM_UPPER: u32 = 1 << 23;
 pub const HEMO_STYLE_HAS_HOVER_BORDER: u32 = 1 << 24;
 pub const HEMO_STYLE_DIR_COLUMN: u32 = 1 << 25;
+pub const HEMO_STYLE_HAS_MARGIN: u32 = 1 << 26;
+pub const HEMO_STYLE_WRAP: u32 = 1 << 27;
 
 pub const HEMO_ALIGN_START: u32 = 0;
 pub const HEMO_ALIGN_CENTER: u32 = 1;
@@ -85,6 +87,10 @@ pub struct HemoStyleInfo {
     pub hover_color_rgba: u32,
     pub pressed_fill_rgba: u32,
     pub hover_border_rgba: u32,
+    pub margin_top: f32,
+    pub margin_right: f32,
+    pub margin_bottom: f32,
+    pub margin_left: f32,
     pub _reserved: u32,
 }
 
@@ -395,11 +401,60 @@ fn apply_slots(
         {
             out.has_flags |= HEMO_STYLE_MARGIN_X_AUTO;
         }
-    } else if let Some(margin) = slots.margin
-        && matches!(margin.left, Some(StyleLength::Auto))
-        && matches!(margin.right, Some(StyleLength::Auto))
-    {
-        out.has_flags |= HEMO_STYLE_MARGIN_X_AUTO;
+        let mut any_num = false;
+        if let Some(FluidMarginEdge::Length(len)) = &fmargin.top {
+            out.margin_top = ctx.eval_fluid(len).max(0.0);
+            any_num = true;
+        }
+        if let Some(FluidMarginEdge::Length(len)) = &fmargin.right {
+            out.margin_right = ctx.eval_fluid(len).max(0.0);
+            any_num = true;
+        }
+        if let Some(FluidMarginEdge::Length(len)) = &fmargin.bottom {
+            out.margin_bottom = ctx.eval_fluid(len).max(0.0);
+            any_num = true;
+        }
+        if let Some(FluidMarginEdge::Length(len)) = &fmargin.left {
+            out.margin_left = ctx.eval_fluid(len).max(0.0);
+            any_num = true;
+        }
+        if any_num {
+            out.has_flags |= HEMO_STYLE_HAS_MARGIN;
+        }
+    } else if let Some(margin) = slots.margin {
+        if matches!(margin.left, Some(StyleLength::Auto))
+            && matches!(margin.right, Some(StyleLength::Auto))
+        {
+            out.has_flags |= HEMO_STYLE_MARGIN_X_AUTO;
+        }
+        let mut any_num = false;
+        if let Some(StyleLength::Px(n)) = margin.top {
+            out.margin_top = (n.as_f64() as f32).max(0.0);
+            any_num = true;
+        }
+        if let Some(StyleLength::Px(n)) = margin.right {
+            out.margin_right = (n.as_f64() as f32).max(0.0);
+            any_num = true;
+        }
+        if let Some(StyleLength::Px(n)) = margin.bottom {
+            out.margin_bottom = (n.as_f64() as f32).max(0.0);
+            any_num = true;
+        }
+        if let Some(StyleLength::Px(n)) = margin.left {
+            out.margin_left = (n.as_f64() as f32).max(0.0);
+            any_num = true;
+        }
+        if any_num {
+            out.has_flags |= HEMO_STYLE_HAS_MARGIN;
+        }
+    }
+
+    if let Some(wrap) = slots.wrap {
+        if wrap {
+            out.has_flags |= HEMO_STYLE_WRAP;
+        } else {
+            out.has_flags &= !HEMO_STYLE_WRAP;
+        }
     }
 
     if let Some(weight) = slots.weight {

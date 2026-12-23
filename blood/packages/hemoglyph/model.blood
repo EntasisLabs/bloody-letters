@@ -146,6 +146,12 @@ pub struct StyleSpec {
     pub has_hover_border: bool = false
     pub hover_border_rgba: u32 = 0
     pub dir_column: bool = false
+    pub has_margin: bool = false
+    pub margin_top: f32 = 0.0
+    pub margin_right: f32 = 0.0
+    pub margin_bottom: f32 = 0.0
+    pub margin_left: f32 = 0.0
+    pub wrap: bool = false
 }
 
 pub struct HemoNode {
