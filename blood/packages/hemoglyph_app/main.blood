@@ -458,7 +458,7 @@ priv fn run_build(source: str, source_path: str, opts: CliOptions) -> u8 needs {
 
     let artifact_path = std.path.join(out_dir, "app.artifact.json")
     let manifest_path = std.path.join(out_dir, "hemoglyph.manifest.json")
-    let manifest_json = "{\n  \"builder\": \"hemoglyph\",\n  \"version\": \"0.1.2\",\n  \"abi_version\": ${hemoglyph_ffi.abi_version()},\n  \"source\": \"${json_escape(source_path)}\",\n  \"glyph\": \"${json_escape(tree.glyph)}\",\n  \"store\": \"${json_escape(tree.store)}\",\n  \"artifact\": \"app.artifact.json\"\n}\n"
+    let manifest_json = "{\n  \"builder\": \"hemoglyph\",\n  \"version\": \"0.2.0\",\n  \"abi_version\": ${hemoglyph_ffi.abi_version()},\n  \"source\": \"${json_escape(source_path)}\",\n  \"glyph\": \"${json_escape(tree.glyph)}\",\n  \"store\": \"${json_escape(tree.store)}\",\n  \"artifact\": \"app.artifact.json\"\n}\n"
 
     try {
         std.sys.write_text(artifact_path, artifact_json)?
@@ -494,7 +494,7 @@ pub fn main() -> u8 {
             return 0
         }
         if opts.command == .Version {
-            write_stdout("hemoglyph 0.1.2 (C ABI v${hemoglyph_ffi.abi_version()})\n")
+            write_stdout("hemoglyph 0.2.0 (C ABI v${hemoglyph_ffi.abi_version()})\n")
             return 0
         }
 
@@ -529,7 +529,7 @@ pub fn main() -> u8 {
             }
             .Build => return run_build(source, entry_file, opts)
             .Help => { write_stdout(help_text()); return 0 }
-            .Version => { write_stdout("hemoglyph 0.1.2\n"); return 0 }
+            .Version => { write_stdout("hemoglyph 0.2.0\n"); return 0 }
         }
     }
 }

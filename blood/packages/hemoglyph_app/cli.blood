@@ -215,10 +215,10 @@ pub fn apply_mount_context(mut opts: CliOptions, ctx_json: str) {
 
 pub fn help_text() -> str {
     """
-Hemoglyph — Native Blood UI for Grapheme (v0.1.2, C ABI v1)
+Hemoglyph — Native Blood UI for Grapheme (v0.2.0, C ABI v1)
 
 Usage:
-  grapheme hemoglyph init <dir> [--template starter|form]
+  grapheme hemoglyph init <dir> [--template starter|form|site]
   grapheme hemoglyph <dir> run [--glyph NAME] [--headless] [--dark|--light]
   grapheme hemoglyph <dir> dev [--glyph NAME] [--dark|--light]
   grapheme hemoglyph <dir> build [--out DIR] [--emit-blood]
