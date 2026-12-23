@@ -62,6 +62,8 @@ pub const HEMO_STYLE_MARGIN_X_AUTO: u32 = 4194304
 pub const HEMO_STYLE_TRANSFORM_UPPER: u32 = 8388608
 pub const HEMO_STYLE_HAS_HOVER_BORDER: u32 = 16777216
 pub const HEMO_STYLE_DIR_COLUMN: u32 = 33554432
+pub const HEMO_STYLE_HAS_MARGIN: u32 = 67108864
+pub const HEMO_STYLE_WRAP: u32 = 134217728
 
 @repr(C) @derive(Copy, Eq)
 pub struct HemoHandleStats {
@@ -132,6 +134,10 @@ pub struct HemoStyleInfo {
     pub hover_color_rgba: u32 = 0
     pub pressed_fill_rgba: u32 = 0
     pub hover_border_rgba: u32 = 0
+    pub margin_top: f32 = 0.0
+    pub margin_right: f32 = 0.0
+    pub margin_bottom: f32 = 0.0
+    pub margin_left: f32 = 0.0
     pub reserved: u32 = 0
 }
 

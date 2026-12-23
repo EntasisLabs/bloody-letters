@@ -705,6 +705,26 @@ fn grapheme_site_pages_expand_and_run_browser_capabilities() {
     assert_eq!(site_val["hero"]["ok"], true);
     assert_eq!(site_val["refusal"]["ok"], false);
     assert_eq!(site_val["refusal"]["phase"], "refused");
+    let mut saw_lede_margin = false;
+    let mut saw_wrap_foot = false;
+    for idx in 0..meta.node_count {
+        let key = read_ffi_string(|p, c, l| unsafe { hemo_snapshot_node_key(snap, idx, p, c, l) });
+        if key.ends_with("/lede") {
+            let mut st = HemoStyleInfo::default();
+            unsafe { hemo_snapshot_node_style(snap, idx, 0, &mut st) };
+            assert_ne!(st.has_flags & hemoglyph_bridge::style::HEMO_STYLE_HAS_MARGIN, 0);
+            assert!(st.margin_top > 15.0 && st.margin_bottom > 20.0);
+            saw_lede_margin = true;
+        }
+        if key.ends_with("/foot") {
+            let mut st = HemoStyleInfo::default();
+            unsafe { hemo_snapshot_node_style(snap, idx, 0, &mut st) };
+            assert_ne!(st.has_flags & hemoglyph_bridge::style::HEMO_STYLE_WRAP, 0);
+            saw_wrap_foot = true;
+        }
+    }
+    assert!(saw_lede_margin, "expected Hero/lede numeric margin in landing.gr");
+    assert!(saw_wrap_foot, "expected ReleaseRun/foot wrap flag in landing.gr");
     unsafe {
         hemo_snapshot_destroy(snap);
         hemo_session_destroy(sess);

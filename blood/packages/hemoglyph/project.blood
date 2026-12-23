@@ -179,7 +179,7 @@ priv fn button_variant_style(variant: str, enabled: bool, dark_mode: bool, t: ui
         ui.Style {
             pad: ui.Insets.xy(12.0, 8.0)
             radius: 8.0
-            bg: .None
+            bg: .Some(ui.Color.clear())
             hover_bg: .Some(t.surface)
             pressed_bg: .Some(t.border)
             color: .Some(t.muted)
@@ -210,12 +210,11 @@ priv fn format_line_num(n: u64) -> str {
 }
 
 priv fn project_code_block(key: str, title: str, language: str, code: str, node: HemoNode, dark_mode: bool, mut v: ui.View<HemoMsg>) {
-    let panel_bg = ui.Color.srgb(23, 22, 20, 1.0)
-    let header_bg = ui.Color.srgb(30, 29, 26, 1.0)
-    let border_col = ui.Color.srgb(44, 42, 39, 1.0)
+    let panel_bg = if dark_mode { ui.Color.srgb(14, 18, 16, 1.0) } else { ui.Color.srgb(23, 22, 20, 1.0) }
+    let header_bg = if dark_mode { ui.Color.srgb(23, 22, 20, 1.0) } else { ui.Color.srgb(30, 29, 26, 1.0) }
+    let border_col = if dark_mode { ui.Color.srgb(38, 49, 42, 1.0) } else { ui.Color.srgb(44, 42, 39, 1.0) }
     let code_ink = ui.Color.srgb(236, 232, 223, 1.0)
     let meta_ink = ui.Color.srgb(142, 154, 145, 1.0)
-    let _ = dark_mode
 
     let base_card = ui.Style {
         bg: .Some(panel_bg)
@@ -436,24 +435,164 @@ priv fn project_markdown(key: str, content: str, node: HemoNode, dark_mode: bool
     }
 }
 
-priv fn project_children(tree: HemoTree, children: Vec<u32>, dark_mode: bool, mut v: ui.View<HemoMsg>) {
-    for idx in children {
-        project_node(tree, idx, dark_mode, mut v)
+priv fn child_avail_width(node: HemoNode, parent_avail: f32) -> f32 {
+    let w = parent_avail
+    if node.has_style {
+        match node.style.width {
+            .Px { px } => {
+                if px > 0.0 && px < w { w = px }
+            }
+            _ => ()
+        }
+        if node.style.has_max_w && node.style.max_w > 0.0 && node.style.max_w < w {
+            w = node.style.max_w
+        }
+        if node.style.has_padding {
+            let pad_x = node.style.pad_left + node.style.pad_right
+            if w > pad_x { w = w - pad_x } else { w = 0.0 }
+        }
+    }
+    w
+}
+
+priv fn estimate_node_width(tree: HemoTree, node_idx: u32) -> f32 {
+    let idx = node_idx.to_u64()
+    if idx >= tree.nodes.len() { return 0.0 }
+    let node = tree.nodes[idx]
+    if node.has_style && node.style.has_visible && !node.style.visible {
+        return 0.0
+    }
+    let pad_x = if node.has_style && node.style.has_padding {
+        node.style.pad_left + node.style.pad_right
+    } else {
+        0.0
+    }
+    if node.has_style {
+        match node.style.width {
+            .Px { px } => return px
+            _ => ()
+        }
+    }
+    let font_sz = if node.has_style && node.style.has_font_size { node.style.font_size } else { 14.0 }
+    let char_factor = if node.has_style && node.style.is_mono { 0.64 } else { 0.58 }
+    match node.kind {
+        .Text => {
+            let txt = node.prop_str("content") ?? ""
+            txt.len().to_f32() * font_sz * char_factor + pad_x
+        }
+        .Button => {
+            let lbl = node.prop_str("label") ?? "Button"
+            let bp = if node.has_style && (node.style.has_fill || node.style.has_padding || node.style.has_border) {
+                pad_x
+            } else {
+                28.0
+            }
+            lbl.len().to_f32() * font_sz * char_factor + bp
+        }
+        .Link => {
+            if !node.children.is_empty() {
+                let max_w: f32 = 0.0
+                for c in node.children {
+                    let cw = estimate_node_width(tree, c)
+                    if cw > max_w { max_w = cw }
+                }
+                max_w + pad_x
+            } else {
+                let lbl = node.prop_str("label") ?? (node.prop_str("href") ?? "")
+                lbl.len().to_f32() * font_sz * char_factor + pad_x
+            }
+        }
+        .Row => {
+            let gap = if node.has_style && node.style.has_gap {
+                node.style.gap
+            } else if node.prop_int("gap") is .Some(g) {
+                g.to_f32()
+            } else {
+                0.0
+            }
+            let sum: f32 = 0.0
+            let vis_n: u64 = 0
+            for c in node.children {
+                let cw = estimate_node_width(tree, c)
+                if cw > 0.0 {
+                    sum = sum + cw
+                    vis_n += 1
+                }
+            }
+            if vis_n > 1 {
+                sum = sum + gap * (vis_n - 1).to_f32()
+            }
+            sum + pad_x
+        }
+        .Column | .Stack => {
+            let max_w: f32 = 0.0
+            for c in node.children {
+                let cw = estimate_node_width(tree, c)
+                if cw > max_w { max_w = cw }
+            }
+            max_w + pad_x
+        }
+        _ => 120.0
     }
 }
 
-/// Recursively project a single `HemoNode` (by arena index) onto Blood's `ui.View<HemoMsg>`.
-pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.View<HemoMsg>) {
-    let idx = node_idx.to_u64()
-    if idx >= tree.nodes.len() { return }
-    let node = tree.nodes[idx]
-
-    if node.has_style && node.style.has_visible && !node.style.visible {
-        return
+priv fn should_wrap_row(tree: HemoTree, node: HemoNode, avail_w: f32) -> bool {
+    if !node.has_style || !node.style.wrap { return false }
+    if node.children.len() < 2 { return false }
+    let inner = child_avail_width(node, avail_w)
+    if inner <= 0.0 { return false }
+    let gap = if node.style.has_gap {
+        node.style.gap
+    } else if node.prop_int("gap") is .Some(g) {
+        g.to_f32()
+    } else {
+        0.0
     }
+    let sum: f32 = 0.0
+    let vis_n: u64 = 0
+    for c in node.children {
+        let cw = estimate_node_width(tree, c)
+        if cw > 0.0 {
+            sum = sum + cw
+            vis_n += 1
+        }
+    }
+    if vis_n < 2 { return false }
+    let total = sum + gap * (vis_n - 1).to_f32()
+    total > inner
+}
 
+priv fn has_nonzero_margin(node: HemoNode) -> bool {
+    if !node.has_style || !node.style.has_margin { return false }
+    let s = node.style
+    s.margin_top > 0.0 || s.margin_right > 0.0 || s.margin_bottom > 0.0 || s.margin_left > 0.0
+}
+
+priv fn margin_wrap_width(node: HemoNode) -> ui.Sizing {
+    if node.has_style && node.style.has_width {
+        match node.style.width {
+            .Fill => return ui.Sizing.Fill
+            .Hug => return ui.Sizing.Hug
+            .Px { .. } => return ui.Sizing.Hug
+            .Unset => ()
+        }
+    }
+    match node.kind {
+        .Button | .Link | .Row => ui.Sizing.Hug
+        _ => ui.Sizing.Fill
+    }
+}
+
+priv fn project_children(tree: HemoTree, children: Vec<u32>, dark_mode: bool, avail_w: f32, mut v: ui.View<HemoMsg>) {
+    for idx in children {
+        project_node_in(tree, idx, dark_mode, avail_w, mut v)
+    }
+}
+
+priv fn project_node_body(tree: HemoTree, node: HemoNode, dark_mode: bool, avail_w: f32, mut v: ui.View<HemoMsg>) {
     let t = theme_palette(dark_mode)
     let key = node.key.clone()
+    let inner_avail = child_avail_width(node, avail_w)
 
     match node.kind {
         .Column => {
@@ -462,46 +601,57 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
             if node.has_style && node.style.margin_x_auto && node.style.has_max_w {
                 v.col("${key}__cx", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, align: ui.Align.Center }) { mut v =>
                     v.col(key, b) { mut v =>
-                        project_children(tree, node.children, dark_mode, mut v)
+                        project_children(tree, node.children, dark_mode, inner_avail, mut v)
                     }
                 }
             } else {
                 v.col(key, b) { mut v =>
-                    project_children(tree, node.children, dark_mode, mut v)
+                    project_children(tree, node.children, dark_mode, inner_avail, mut v)
                 }
             }
         }
         .Row => {
             let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
-            let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
-            let is_col = node.has_style && node.style.dir_column
+            let b = build_box(node, 0.0, ui.Sizing.Hug, ui.Sizing.Hug, st)
+            let is_col = (node.has_style && node.style.dir_column) || should_wrap_row(tree, node, avail_w)
+            let col_box = if is_col {
+                ui.Box { align: ui.Align.Start, justify: ui.Justify.Start, ..b }
+            } else {
+                b
+            }
             if node.has_style && node.style.margin_x_auto && node.style.has_max_w {
                 v.col("${key}__cx", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, align: ui.Align.Center }) { mut v =>
                     if is_col {
-                        v.col(key, b) { mut v =>
-                            project_children(tree, node.children, dark_mode, mut v)
+                        v.col(key, col_box) { mut v =>
+                            project_children(tree, node.children, dark_mode, inner_avail, mut v)
                         }
                     } else {
                         v.row(key, b) { mut v =>
-                            project_children(tree, node.children, dark_mode, mut v)
+                            project_children(tree, node.children, dark_mode, inner_avail, mut v)
                         }
                     }
                 }
             } else if is_col {
-                v.col(key, b) { mut v =>
-                    project_children(tree, node.children, dark_mode, mut v)
+                v.col(key, col_box) { mut v =>
+                    project_children(tree, node.children, dark_mode, inner_avail, mut v)
                 }
             } else {
                 v.row(key, b) { mut v =>
-                    project_children(tree, node.children, dark_mode, mut v)
+                    project_children(tree, node.children, dark_mode, inner_avail, mut v)
                 }
             }
         }
         .Stack => {
             let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
             let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
-            v.stack(key, b) { mut v =>
-                project_children(tree, node.children, dark_mode, mut v)
+            if node.children.len() <= 1 && node.has_style && (node.style.has_align || node.style.has_justify) {
+                v.col(key, b) { mut v =>
+                    project_children(tree, node.children, dark_mode, inner_avail, mut v)
+                }
+            } else {
+                v.stack(key, b) { mut v =>
+                    project_children(tree, node.children, dark_mode, inner_avail, mut v)
+                }
             }
         }
         .Grid => {
@@ -509,23 +659,44 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
             let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Hug, st)
             let cols = node.prop_float_list("columns")
             let tracks: Vec<ui.GridTrack> = []
+            let total_fr: f32 = 0.0
             if cols.is_empty() {
                 tracks.push(ui.GridTrack.fr(1.0))
+                total_fr = 1.0
             } else {
                 for fr in cols {
                     let n = if fr <= 0.0 { 1.0 } else { fr.to_f32() }
                     tracks.push(ui.GridTrack.fr(n))
+                    total_fr = total_fr + n
                 }
             }
+            let n_cols = tracks.len()
+            let gap = b.gap
+            let usable = inner_avail - if n_cols > 1 { gap * (n_cols - 1).to_f32() } else { 0.0 }
+            let grid_room = if usable > 0.0 { usable } else { inner_avail }
             if node.has_style && node.style.margin_x_auto && node.style.has_max_w {
                 v.col("${key}__cx", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, align: ui.Align.Center }) { mut v =>
                     v.grid(key, b, tracks) { mut v =>
-                        project_children(tree, node.children, dark_mode, mut v)
+                        let ci: u64 = 0
+                        for idx in node.children {
+                            let col_ix = ci % n_cols
+                            let col_fr = if col_ix < cols.len() && cols[col_ix] > 0.0 { cols[col_ix].to_f32() } else { 1.0 }
+                            let cell_w = if total_fr > 0.0 { grid_room * (col_fr / total_fr) } else { grid_room }
+                            project_node_in(tree, idx, dark_mode, cell_w, mut v)
+                            ci += 1
+                        }
                     }
                 }
             } else {
                 v.grid(key, b, tracks) { mut v =>
-                    project_children(tree, node.children, dark_mode, mut v)
+                    let ci: u64 = 0
+                    for idx in node.children {
+                        let col_ix = ci % n_cols
+                        let col_fr = if col_ix < cols.len() && cols[col_ix] > 0.0 { cols[col_ix].to_f32() } else { 1.0 }
+                        let cell_w = if total_fr > 0.0 { grid_room * (col_fr / total_fr) } else { grid_room }
+                        project_node_in(tree, idx, dark_mode, cell_w, mut v)
+                        ci += 1
+                    }
                 }
             }
         }
@@ -533,7 +704,7 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
             let st = v.style(build_ui_style(ui.Style {}, node.style, node.has_style))
             let b = build_box(node, 0.0, ui.Sizing.Fill, ui.Sizing.Fill, st)
             v.scroll(key, b) { mut v =>
-                project_children(tree, node.children, dark_mode, mut v)
+                project_children(tree, node.children, dark_mode, inner_avail, mut v)
             }
         }
         .Divider => {
@@ -571,6 +742,8 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
             let enabled = node.prop_bool("enabled") ?? true
             let base = if node.has_style && (node.style.has_fill || node.style.has_padding || node.style.has_border) {
                 ui.Style {
+                    pad: ui.Insets.zero()
+                    bg: .Some(ui.Color.clear())
                     color: .Some(t.text)
                     font: ui.Font.sized(14.0, ui.FACE_MEDIUM)
                 }
@@ -594,7 +767,7 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
                     if !href.is_empty() {
                         v.on_click(HemoMsg.Navigate { href: href.clone() })
                     }
-                    project_children(tree, node.children, dark_mode, mut v)
+                    project_children(tree, node.children, dark_mode, inner_avail, mut v)
                 }
             } else {
                 let raw_label = node.prop_str("label") ?? href
@@ -604,7 +777,8 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
                     move raw_label
                 }
                 let base = ui.Style {
-                    bg: .None
+                    pad: ui.Insets.zero()
+                    bg: .Some(ui.Color.clear())
                     color: .Some(t.text)
                     hover_color: .Some(t.accent)
                     font: ui.Font.sized(14.0, ui.FACE_MEDIUM)
@@ -646,18 +820,25 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
             let val = node.prop_str("value") ?? ""
             let label = node.prop_str("label") ?? (node.prop_str("placeholder") ?? "Code")
             let action_id = node.event_action("change") ?? ""
-            let panel_bg = ui.Color.srgb(23, 22, 20, 1.0)
-            let border_col = ui.Color.srgb(44, 42, 39, 1.0)
-            let code_fg = ui.Color.srgb(236, 232, 223, 1.0)
-            let num_fg = ui.Color.srgb(98, 108, 101, 1.0)
+            let default_bg = if dark_mode { ui.Color.srgb(20, 26, 22, 1.0) } else { ui.Color.srgb(245, 242, 234, 1.0) }
+            let default_fg = if dark_mode { ui.Color.srgb(236, 232, 223, 1.0) } else { ui.Color.srgb(31, 53, 40, 1.0) }
+            let border_col = if dark_mode { ui.Color.srgb(236, 232, 223, 0.18) } else { ui.Color.srgb(31, 53, 40, 0.14) }
+            let num_fg = if dark_mode { ui.Color.srgb(142, 154, 145, 1.0) } else { ui.Color.srgb(109, 130, 116, 1.0) }
+            let edit_bg = if dark_mode { ui.Color.srgb(25, 33, 28, 1.0) } else { ui.Color.srgb(237, 233, 222, 1.0) }
 
-            let box_st = v.style(ui.Style {
-                bg: .Some(panel_bg)
+            let code_fg = if node.has_style && node.style.has_color {
+                rgba_to_ui_color(node.style.color_rgba)
+            } else {
+                default_fg
+            }
+            let base_box = ui.Style {
+                bg: .Some(default_bg)
                 border_w: 1.0
                 border: .Some(border_col)
-                radius: 3.0
+                radius: 2.0
                 pad: ui.Insets.xy(12.0, 10.0)
-            })
+            }
+            let box_st = v.style(build_ui_style(base_box, node.style, node.has_style))
             let num_st = v.style(ui.Style {
                 color: .Some(num_fg)
                 font: ui.Font.sized(12.0, ui.FACE_MONO)
@@ -667,7 +848,7 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
                 font: ui.Font.sized(12.5, ui.FACE_MONO)
             })
             let edit_st = v.style(ui.Style {
-                bg: .Some(ui.Color.srgb(30, 29, 26, 1.0))
+                bg: .Some(edit_bg)
                 border_w: 1.0
                 border: .Some(border_col)
                 radius: 2.0
@@ -729,8 +910,55 @@ pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.Vi
     }
 }
 
-/// Project a complete `HemoTree` with theme canvas and optional dev-mode diagnostic overlay.
-pub fn project_tree(tree: HemoTree, dark_mode: bool, error_banner: Option<str>, mut v: ui.View<HemoMsg>) {
+priv fn project_node_in(tree: HemoTree, node_idx: u32, dark_mode: bool, avail_w: f32, mut v: ui.View<HemoMsg>) {
+    let idx = node_idx.to_u64()
+    if idx >= tree.nodes.len() { return }
+    let node = tree.nodes[idx]
+
+    if node.has_style && node.style.has_visible && !node.style.visible {
+        return
+    }
+
+    if has_nonzero_margin(node) {
+        let s = node.style
+        let m_st = v.style(ui.Style {
+            pad: ui.Insets {
+                left: s.margin_left
+                top: s.margin_top
+                right: s.margin_right
+                bottom: s.margin_bottom
+            }
+        })
+        let next_avail = if avail_w > s.margin_left + s.margin_right {
+            avail_w - s.margin_left - s.margin_right
+        } else {
+            avail_w
+        }
+        let wrap_w = margin_wrap_width(node)
+        v.col("${node.key}__m", ui.Box { w: wrap_w, h: ui.Sizing.Hug, style: m_st }) { mut v =>
+            project_node_body(tree, node, dark_mode, next_avail, mut v)
+        }
+    } else {
+        project_node_body(tree, node, dark_mode, avail_w, mut v)
+    }
+}
+
+/// Recursively project a single `HemoNode` (by arena index) onto Blood's `ui.View<HemoMsg>`.
+pub fn project_node(tree: HemoTree, node_idx: u32, dark_mode: bool, mut v: ui.View<HemoMsg>) {
+    project_node_in(tree, node_idx, dark_mode, 1200.0, mut v)
+}
+
+/// Project a complete `HemoTree` with optional native desktop titlebar chrome (preventing
+/// macOS traffic lights from colliding with page content and providing a live theme switch),
+/// theme canvas, and dev-mode diagnostic overlay.
+pub fn project_tree_with_chrome(
+    tree: HemoTree,
+    dark_mode: bool,
+    window_title: str,
+    show_titlebar: bool,
+    error_banner: Option<str>,
+    mut v: ui.View<HemoMsg>,
+) {
     let t = theme_palette(dark_mode)
     let root_is_scroll = false
     if !tree.nodes.is_empty() {
@@ -739,17 +967,57 @@ pub fn project_tree(tree: HemoTree, dark_mode: bool, error_banner: Option<str>, 
             root_is_scroll = true
         }
     }
-    let root_bg = if root_is_scroll {
-        let canvas = if dark_mode { ui.Color.srgb(20, 26, 22, 1.0) } else { ui.Color.srgb(245, 242, 234, 1.0) }
-        v.style(ui.Style { bg: .Some(canvas) })
+    let canvas_bg = if root_is_scroll {
+        if dark_mode { ui.Color.srgb(20, 26, 22, 1.0) } else { ui.Color.srgb(245, 242, 234, 1.0) }
+    } else {
+        t.bg
+    }
+    let root_bg = if root_is_scroll || show_titlebar {
+        v.style(ui.Style { bg: .Some(canvas_bg) })
     } else {
         v.style(ui.Style {
             bg: .Some(t.bg)
             pad: ui.Insets.all(16.0)
         })
     }
-    let root_gap = if root_is_scroll { 0.0 } else { 12.0 }
+    let root_gap = if root_is_scroll || show_titlebar { 0.0 } else { 12.0 }
     v.col("__hemoglyph_root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: root_gap, style: root_bg }) { mut v =>
+        if show_titlebar {
+            let tb_line = if dark_mode { ui.Color.srgb(236, 232, 223, 0.14) } else { ui.Color.srgb(31, 53, 40, 0.12) }
+            let tb_ink = if dark_mode { ui.Color.srgb(236, 232, 223, 1.0) } else { ui.Color.srgb(31, 53, 40, 1.0) }
+            let tb_muted = if dark_mode { ui.Color.srgb(183, 196, 184, 1.0) } else { ui.Color.srgb(79, 102, 86, 1.0) }
+            let tb_hover = if dark_mode { ui.Color.srgb(36, 53, 43, 1.0) } else { ui.Color.srgb(237, 233, 222, 1.0) }
+            let is_macos = std.os.target_os() == 1u8
+            let lead_pad: f32 = if is_macos { 84.0 } else { 14.0 }
+            let tb_st = v.style(ui.Style {
+                bg: .Some(canvas_bg)
+                pad: ui.Insets { left: lead_pad, top: 0.0, right: 14.0, bottom: 0.0 }
+            })
+            let title_st = v.style(ui.Style {
+                color: .Some(tb_muted)
+                font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+            })
+            let toggle_st = v.style(ui.Style {
+                pad: ui.Insets.xy(10.0, 4.0)
+                radius: 4.0
+                bg: .Some(ui.Color.clear())
+                hover_bg: .Some(tb_hover)
+                pressed_bg: .Some(tb_hover)
+                border_w: 1.0
+                border: .Some(tb_line)
+                color: .Some(tb_muted)
+                hover_color: .Some(tb_ink)
+                font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
+            })
+            let tb_rule_st = v.style(ui.Style { bg: .Some(tb_line) })
+            let display_title = if window_title.is_empty() { "Hemoglyph" } else { window_title }
+            let toggle_label = if dark_mode { "Light" } else { "Dark" }
+            v.row("__hemoglyph_titlebar", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 38.0 }, align: ui.Align.Center, justify: ui.Justify.SpaceBetween, style: tb_st }) { mut v =>
+                v.text("__hemoglyph_titlebar_title", display_title, title_st)
+                v.button_styled("__hemoglyph_theme_toggle", toggle_label, toggle_st, HemoMsg.ToggleTheme)
+            }
+            v.rect("__hemoglyph_titlebar_rule", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 1.0 }, style: tb_rule_st })
+        }
         if error_banner is .Some(msg) {
             let banner_style = v.style(ui.Style {
                 pad: ui.Insets.all(12.0)
@@ -767,7 +1035,19 @@ pub fn project_tree(tree: HemoTree, dark_mode: bool, error_banner: Option<str>, 
             }
         }
         if !tree.nodes.is_empty() {
-            project_node(tree, tree.root_index, dark_mode, mut v)
+            if !root_is_scroll && show_titlebar {
+                let body_pad = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+                v.col("__hemoglyph_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 12.0, style: body_pad }) { mut v =>
+                    project_node_in(tree, tree.root_index, dark_mode, 1168.0, mut v)
+                }
+            } else {
+                project_node_in(tree, tree.root_index, dark_mode, 1200.0, mut v)
+            }
         }
     }
+}
+
+/// Project a complete `HemoTree` with theme canvas and optional dev-mode diagnostic overlay.
+pub fn project_tree(tree: HemoTree, dark_mode: bool, error_banner: Option<str>, mut v: ui.View<HemoMsg>) {
+    project_tree_with_chrome(tree, dark_mode, "", false, error_banner, mut v)
 }
