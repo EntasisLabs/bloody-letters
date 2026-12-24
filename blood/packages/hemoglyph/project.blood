@@ -50,6 +50,7 @@ priv struct ResolvedPalette {
     border: ui.Color
     accent: ui.Color
     hover: ui.Color
+    on_hover: ui.Color
     code_bg: ui.Color
     code_header: ui.Color
     code_border: ui.Color
@@ -67,6 +68,7 @@ priv fn resolve_palette(tree: HemoTree, dark_mode: bool) -> ResolvedPalette {
     let border = if p.has_border { rgba_to_ui_color(p.border_rgba) } else { t.border }
     let accent = if p.has_accent { rgba_to_ui_color(p.accent_rgba) } else { t.accent }
     let hover = if p.has_hover { rgba_to_ui_color(p.hover_rgba) } else { surface }
+    let on_hover = if p.has_on_hover { rgba_to_ui_color(p.on_hover_rgba) } else { ink }
     let code_bg = if p.has_code_bg { rgba_to_ui_color(p.code_bg_rgba) } else { surface }
     let code_header = if p.has_code_header { rgba_to_ui_color(p.code_header_rgba) } else { surface }
     let code_border = if p.has_code_border { rgba_to_ui_color(p.code_border_rgba) } else { border }
@@ -80,6 +82,7 @@ priv fn resolve_palette(tree: HemoTree, dark_mode: bool) -> ResolvedPalette {
         border
         accent
         hover
+        on_hover
         code_bg
         code_header
         code_border
@@ -1050,9 +1053,9 @@ pub fn project_tree_with_chrome(
     v.col("__hemoglyph_root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: root_gap, style: root_bg }) { mut v =>
         if show_titlebar {
             let tb_line = pal.border
-            let tb_ink = pal.ink
             let tb_muted = pal.muted
             let tb_hover = pal.hover
+            let tb_on_hover = pal.on_hover
             let is_macos = std.os.target_os() == 1u8
             let lead_pad: f32 = if is_macos { 84.0 } else { 14.0 }
             let tb_st = v.style(ui.Style {
@@ -1072,7 +1075,7 @@ pub fn project_tree_with_chrome(
                 border_w: 1.0
                 border: .Some(tb_line)
                 color: .Some(tb_muted)
-                hover_color: .Some(tb_ink)
+                hover_color: .Some(tb_on_hover)
                 font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
             })
             let tb_rule_st = v.style(ui.Style { bg: .Some(tb_line) })

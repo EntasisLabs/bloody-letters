@@ -235,6 +235,10 @@ priv fn decode_palette(snap: SnapshotHandle, dark_mode: bool) -> hemoglyph.HemoP
         pal.has_hover = true
         pal.hover_rgba = c
     }
+    if first_theme_color(snap, dark_mode, ["on_hover"]) is .Some(c) {
+        pal.has_on_hover = true
+        pal.on_hover_rgba = c
+    }
     if first_theme_color(snap, dark_mode, ["code_bg", "panel"]) is .Some(c) {
         pal.has_code_bg = true
         pal.code_bg_rgba = c

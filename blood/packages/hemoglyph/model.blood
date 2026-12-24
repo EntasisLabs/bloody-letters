@@ -243,6 +243,8 @@ pub struct HemoPalette {
     pub accent_rgba: u32 = 0
     pub has_hover: bool = false
     pub hover_rgba: u32 = 0
+    pub has_on_hover: bool = false
+    pub on_hover_rgba: u32 = 0
     pub has_code_bg: bool = false
     pub code_bg_rgba: u32 = 0
     pub has_code_header: bool = false
