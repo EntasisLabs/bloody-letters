@@ -211,7 +211,7 @@ priv fn decode_palette(snap: SnapshotHandle, dark_mode: bool) -> hemoglyph.HemoP
         pal.has_bg = true
         pal.bg_rgba = c
     }
-    if first_theme_color(snap, dark_mode, ["surface", "card", "elevated", "panel_well"]) is .Some(c) {
+    if first_theme_color(snap, dark_mode, ["surface", "card", "elevated"]) is .Some(c) {
         pal.has_surface = true
         pal.surface_rgba = c
     }
