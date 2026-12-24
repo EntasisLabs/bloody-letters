@@ -300,7 +300,22 @@ int32_t hemo_snapshot_node_prop_float_at(const HemoSnapshot *snap, uint32_t node
 int32_t hemo_snapshot_node_event_name(const HemoSnapshot *snap, uint32_t node_idx, uint32_t ev_pos, uint8_t *out_buf, size_t out_cap, size_t *out_len);
 int32_t hemo_snapshot_node_event_action_id(const HemoSnapshot *snap, uint32_t node_idx, uint32_t ev_pos, uint8_t *out_buf, size_t out_cap, size_t *out_len);
 
+int32_t hemo_snapshot_theme_color(
+    const HemoSnapshot *snap,
+    uint32_t dark_mode,
+    const uint8_t *token_ptr,
+    size_t token_len,
+    uint32_t *out_rgba
+);
 int32_t hemo_snapshot_node_style(const HemoSnapshot *snap, uint32_t node_idx, uint32_t dark_mode, HemoStyleInfo *out_style);
+int32_t hemo_snapshot_node_style_for_viewport(
+    const HemoSnapshot *snap,
+    uint32_t node_idx,
+    uint32_t dark_mode,
+    float vp_w,
+    float vp_h,
+    HemoStyleInfo *out_style
+);
 
 int32_t hemo_snapshot_action_id(const HemoSnapshot *snap, uint32_t action_idx, uint8_t *out_buf, size_t out_cap, size_t *out_len);
 int32_t hemo_snapshot_action_key(const HemoSnapshot *snap, uint32_t action_idx, uint8_t *out_buf, size_t out_cap, size_t *out_len);

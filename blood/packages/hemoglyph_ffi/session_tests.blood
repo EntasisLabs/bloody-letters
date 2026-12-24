@@ -297,3 +297,68 @@ test "poll_event handles empty queue, async commits with snapshot decode, errors
         assert stats.live_commits == 0
     }
 }
+
+test "decode_tree_for_viewport resolves theme palette and responsive styles per viewport" {
+    let themed_gr = """
+theme PaletteTheme {
+    paper: "#f5f2ea"
+    ink: "#1f3528"
+    panel: "#171614"
+    dark {
+        paper: "#141a16"
+        ink: "#ece8df"
+        panel: "#0e1210"
+    }
+}
+
+state App {
+    label: String = "hello"
+}
+
+mutation Touch on App {
+    apply { label: $$label }
+}
+
+view Main on App {
+    Row {
+        style {
+            fill: PaletteTheme.paper
+            below(700) { direction: column }
+        }
+        title: Text(content: "{$$label}") {
+            style { color: PaletteTheme.ink }
+        }
+    }
+}
+
+glyph AppGlyph on App theme PaletteTheme {
+    expose Touch
+    Main
+}
+"""
+    provide { HemoSys } {
+        let sess = try { SessionHandle.create(themed_gr, "")? } catch { BridgeError { .. } => { assert false; return } }
+        defer sess.close()
+
+        let snap = try { sess.current_snapshot()? } catch { BridgeError { .. } => { assert false; return } }
+        defer snap.close()
+
+        let wide_light = snap.decode_tree_for_viewport(false, 1200.0, 800.0)
+        assert wide_light.palette.has_bg
+        assert wide_light.palette.bg_rgba == 0xF5F2EAFFu32
+        assert wide_light.palette.has_ink
+        assert wide_light.palette.ink_rgba == 0x1F3528FFu32
+        assert wide_light.palette.has_code_bg
+        assert wide_light.palette.code_bg_rgba == 0x171614FFu32
+        assert !wide_light.nodes[wide_light.root_index.to_u64()].style.dir_column
+
+        let narrow_dark = snap.decode_tree_for_viewport(true, 600.0, 800.0)
+        assert narrow_dark.palette.has_bg
+        assert narrow_dark.palette.bg_rgba == 0x141A16FFu32
+        assert narrow_dark.palette.has_ink
+        assert narrow_dark.palette.ink_rgba == 0xECE8DFFFu32
+        assert narrow_dark.palette.has_code_bg
+        assert narrow_dark.palette.code_bg_rgba == 0x0E1210FFu32
+        assert narrow_dark.nodes[narrow_dark.root_index.to_u64()].style.dir_column
+    }
+}

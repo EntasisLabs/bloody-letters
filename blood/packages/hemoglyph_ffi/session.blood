@@ -186,13 +186,95 @@ priv fn decode_style(raw: HemoStyleInfo) -> hemoglyph.StyleSpec {
     }
 }
 
-/// Decode a zero-JSON `SnapshotHandle` into a pure-Blood `hemoglyph.HemoTree`.
+pub fn SnapshotHandle.theme_color(snap: SnapshotHandle, dark_mode: bool, token: str) -> Option<u32> needs { HemoSys } {
+    let dark_flag: u32 = if dark_mode { 1 } else { 0 }
+    let rgba: u32 = 0
+    let rc = HemoSys.snapshot_theme_color(snap.raw, dark_flag, std.bytes.of_str(token), mut rgba)
+    if rc == HEMO_OK {
+        return .Some(rgba)
+    }
+    .None
+}
+
+priv fn first_theme_color(snap: SnapshotHandle, dark_mode: bool, names: [str]) -> Option<u32> needs { HemoSys } {
+    for name in names {
+        if snap.theme_color(dark_mode, name) is .Some(rgba) {
+            return .Some(rgba)
+        }
+    }
+    .None
+}
+
+priv fn decode_palette(snap: SnapshotHandle, dark_mode: bool) -> hemoglyph.HemoPalette needs { HemoSys } {
+    let pal = hemoglyph.HemoPalette {}
+    if first_theme_color(snap, dark_mode, ["bg", "background", "paper", "canvas"]) is .Some(c) {
+        pal.has_bg = true
+        pal.bg_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["surface", "card", "elevated"]) is .Some(c) {
+        pal.has_surface = true
+        pal.surface_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["ink", "text", "fg", "primary"]) is .Some(c) {
+        pal.has_ink = true
+        pal.ink_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["muted", "ink_muted", "secondary"]) is .Some(c) {
+        pal.has_muted = true
+        pal.muted_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["border", "line", "divider"]) is .Some(c) {
+        pal.has_border = true
+        pal.border_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["accent"]) is .Some(c) {
+        pal.has_accent = true
+        pal.accent_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["hover", "hover_fill"]) is .Some(c) {
+        pal.has_hover = true
+        pal.hover_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["on_hover"]) is .Some(c) {
+        pal.has_on_hover = true
+        pal.on_hover_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["code_bg", "panel"]) is .Some(c) {
+        pal.has_code_bg = true
+        pal.code_bg_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["code_header", "panel_well"]) is .Some(c) {
+        pal.has_code_header = true
+        pal.code_header_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["code_border", "panel_line"]) is .Some(c) {
+        pal.has_code_border = true
+        pal.code_border_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["code_ink", "trace_ink"]) is .Some(c) {
+        pal.has_code_ink = true
+        pal.code_ink_rgba = c
+    }
+    if first_theme_color(snap, dark_mode, ["code_meta", "trace_meta", "ink_faint"]) is .Some(c) {
+        pal.has_code_meta = true
+        pal.code_meta_rgba = c
+    }
+    pal
+}
+
+/// Decode a zero-JSON `SnapshotHandle` into a pure-Blood `hemoglyph.HemoTree` at default desktop viewport.
 pub fn SnapshotHandle.decode_tree(snap: SnapshotHandle, dark_mode: bool) -> hemoglyph.HemoTree needs { HemoSys } {
+    snap.decode_tree_for_viewport(dark_mode, 1200.0, 820.0)
+}
+
+/// Decode a zero-JSON `SnapshotHandle` into a pure-Blood `hemoglyph.HemoTree` at viewport `(vp_w, vp_h)`.
+pub fn SnapshotHandle.decode_tree_for_viewport(snap: SnapshotHandle, dark_mode: bool, vp_w: f32, vp_h: f32) -> hemoglyph.HemoTree needs { HemoSys } {
     let meta = snap.meta()
     let glyph = snap.glyph_name()
     let store = snap.store_name()
     let theme_name = snap.theme_name()
     let dark_flag: u32 = if dark_mode { 1 } else { 0 }
+    let palette = decode_palette(snap, dark_mode)
 
     let nodes: Vec<hemoglyph.HemoNode> = Vec.with_capacity(meta.node_count.to_u64())
     for i in 0..meta.node_count.to_u64() {
@@ -256,7 +338,7 @@ pub fn SnapshotHandle.decode_tree(snap: SnapshotHandle, dark_mode: bool) -> hemo
         let has_style = info.has_style != 0
         let style = if has_style {
             let raw_style = HemoStyleInfo {}
-            let _ = HemoSys.snapshot_node_style(snap.raw, idx, dark_flag, mut raw_style)
+            let _ = HemoSys.snapshot_node_style_for_viewport(snap.raw, idx, dark_flag, vp_w, vp_h, mut raw_style)
             decode_style(raw_style)
         } else {
             hemoglyph.StyleSpec {}
@@ -283,6 +365,7 @@ pub fn SnapshotHandle.decode_tree(snap: SnapshotHandle, dark_mode: bool) -> hemo
         theme_name: move theme_name
         root_index: meta.root_index
         nodes: move nodes
+        palette
     }
 }
 

@@ -22,6 +22,8 @@ priv struct AppState {
     docs_dir: str = ""
     last_source: str
     window_title: str
+    vp_w: f32 = 1200.0
+    vp_h: f32 = 820.0
     error_banner: Option<str> = .None
     pending_actions: Vec<(str, str)> = []
     pending_reload_source: Option<str> = .None
@@ -166,6 +168,17 @@ priv fn handle_app_msg(mut s: AppState, move msg: hemoglyph.HemoMsg, mut cmds: u
                 s.pending_actions.push((move action_id, text_change_payload_json(value)))
             }
         }
+        .Resize { w, h } => {
+            if w > 0.0 && h > 0.0 {
+                let dw = if w > s.vp_w { w - s.vp_w } else { s.vp_w - w }
+                let dh = if h > s.vp_h { h - s.vp_h } else { s.vp_h - h }
+                if dw >= 1.0 || dh >= 1.0 {
+                    s.vp_w = w
+                    s.vp_h = h
+                    s.pending_redecode = true
+                }
+            }
+        }
         .ToggleTheme => {
             s.dark_mode = !s.dark_mode
             s.pending_redecode = true
@@ -224,7 +237,7 @@ priv fn pump_session_turn(sess: hemoglyph_ffi.SessionHandle, mut state: AppState
         let ev_err = ev.error.clone()
         let next_tree: Option<hemoglyph.HemoTree> = .None
         if ev.snapshot is .Some(ref_snap) {
-            next_tree = .Some(ref_snap.decode_tree(state.dark_mode))
+            next_tree = .Some(ref_snap.decode_tree_for_viewport(state.dark_mode, state.vp_w, state.vp_h))
         }
         ev.close()
 
@@ -328,6 +341,7 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
                 },
             )
             sh.on_close(.Quit)
+            sh.on_change({ info => hemoglyph.HemoMsg.Resize { w: info.w, h: info.h } })
             sh.on_quit(.Quit)
             if wake_fd >= 0 {
                 sh.fd(wake_fd, .WorkerWake)
@@ -386,7 +400,7 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
                         }
                     }
                     if move nav_snap is .Some(ns) {
-                        let next_tree = ns.decode_tree(state.dark_mode)
+                        let next_tree = ns.decode_tree_for_viewport(state.dark_mode, state.vp_w, state.vp_h)
                         ns.close()
                         state.window_title = make_window_title(next_tree.glyph, state.dev_mode)
                         state.tree = move next_tree
@@ -405,7 +419,7 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
                 hemoglyph_ffi.BridgeError { .. } => .None
             }
             if move rs is .Some(s_snap) {
-                state.tree = s_snap.decode_tree(state.dark_mode)
+                state.tree = s_snap.decode_tree_for_viewport(state.dark_mode, state.vp_w, state.vp_h)
                 s_snap.close()
                 runner.invalidate_all()
             }
