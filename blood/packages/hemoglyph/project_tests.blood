@@ -390,3 +390,51 @@ test "native titlebar chrome reserves top bar and toggles theme on click" {
     w.input_with(mut host, ui.Input.Up { x: cx, y: cy }, host_draw_chrome, host_on)
     assert host.dark_mode
 }
+
+test "live viewport width drives row wrapping with real text measurement" {
+    let left_btn = HemoNode {
+        index: 0, key: "Bar/left", prim_name: "Button", kind: .Button, role: "button"
+        props: [NamedProp { name: "label", val: .Str { v: "Primary Workspace Action" } }]
+        events: [], has_style: false, style: StyleSpec {}, children: []
+    }
+    let right_btn = HemoNode {
+        index: 1, key: "Bar/right", prim_name: "Button", kind: .Button, role: "button"
+        props: [NamedProp { name: "label", val: .Str { v: "Secondary Inspector Action" } }]
+        events: [], has_style: false, style: StyleSpec {}, children: []
+    }
+    let bar = HemoNode {
+        index: 2, key: "Bar", prim_name: "Row", kind: .Row, role: "group"
+        props: [], events: [], has_style: true
+        style: StyleSpec {
+            has_width: true, width: .Fill
+            has_gap: true, gap: 12.0
+            wrap: true
+        }
+        children: [0, 1]
+    }
+    let tree_wide = HemoTree {
+        revision: 0, glyph: "App", store: "S", theme_name: "", root_index: 2
+        nodes: [left_btn, right_btn, bar]
+    }
+
+    // Wide viewport (800px): buttons sit side-by-side in a single row.
+    let host_wide = HeadlessHost { tree: move tree_wide, dark_mode: false }
+    let w_wide = ui.Scene.open<HemoMsg>(128, 800.0, 400.0)
+    let sh_wide = ui.FakeShell {}
+    w_wide.step_with(host_wide, mut sh_wide, ui.OutlineText {}, host_draw)
+
+    let l_id = ui.key("__hemoglyph_root").child("Bar").child("Bar/left")
+    let r_id = ui.key("__hemoglyph_root").child("Bar").child("Bar/right")
+    let .Some(wl) = w_wide.rect_of(l_id) else { assert false; return }
+    let .Some(wr) = w_wide.rect_of(r_id) else { assert false; return }
+    assert wr.x > wl.x
+
+    // Narrow viewport (260px): same row wraps vertically based on live v.width() and v.measure_text().
+    let w_narrow = ui.Scene.open<HemoMsg>(128, 260.0, 400.0)
+    let sh_narrow = ui.FakeShell {}
+    w_narrow.step_with(host_wide, mut sh_narrow, ui.OutlineText {}, host_draw)
+
+    let .Some(nl) = w_narrow.rect_of(l_id) else { assert false; return }
+    let .Some(nr) = w_narrow.rect_of(r_id) else { assert false; return }
+    assert nr.y > nl.y
+}

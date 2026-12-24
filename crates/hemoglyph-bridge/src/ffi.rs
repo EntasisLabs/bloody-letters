@@ -10,7 +10,7 @@ use crate::error::{
     HemoDiagnosticReport, HemoStatus, clear_last_error, last_error_code, last_error_json_string,
     set_last_error, set_simple_error,
 };
-use crate::style::{HemoStyleInfo, resolve_style_info};
+use crate::style::HemoStyleInfo;
 use crate::worker::{
     CommitRecord, EvaluatedFrame, SessionConfig, SessionWorker, compile_artifact_json,
 };
@@ -1192,10 +1192,71 @@ pub unsafe extern "C" fn hemo_snapshot_node_event_action_id(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn hemo_snapshot_theme_color(
+    snap: *const HemoSnapshot,
+    dark_mode: u32,
+    token_ptr: *const u8,
+    token_len: usize,
+    out_rgba: *mut u32,
+) -> i32 {
+    ffi_status_guard(|| {
+        if snap.is_null() || out_rgba.is_null() || (token_len > 0 && token_ptr.is_null()) {
+            return HemoStatus::InvalidArg as i32;
+        }
+        let s = unsafe { &*snap };
+        let token_bytes = if token_len == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(token_ptr, token_len) }
+        };
+        let Ok(token) = std::str::from_utf8(token_bytes) else {
+            return HemoStatus::InvalidArg as i32;
+        };
+        let dark = dark_mode != 0;
+        let theme_name = s
+            .frame
+            .theme_name
+            .as_deref()
+            .or_else(|| s.frame.themes.themes.first().map(|t| t.name.as_str()));
+        let Some(name) = theme_name else {
+            return HemoStatus::Empty as i32;
+        };
+        let Some(rgba) = s.frame.themes.resolve_color(name, token, dark) else {
+            return HemoStatus::Empty as i32;
+        };
+        unsafe {
+            *out_rgba = rgba;
+        }
+        HemoStatus::Ok as i32
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn hemo_snapshot_node_style(
     snap: *const HemoSnapshot,
     node_idx: u32,
     dark_mode: u32,
+    out_style: *mut HemoStyleInfo,
+) -> i32 {
+    unsafe {
+        hemo_snapshot_node_style_for_viewport(
+            snap,
+            node_idx,
+            dark_mode,
+            crate::style::DEFAULT_VIEWPORT_W,
+            crate::style::DEFAULT_VIEWPORT_H,
+            out_style,
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hemo_snapshot_node_style_for_viewport(
+    snap: *const HemoSnapshot,
+    node_idx: u32,
+    dark_mode: u32,
+    vp_w: f32,
+    vp_h: f32,
     out_style: *mut HemoStyleInfo,
 ) -> i32 {
     ffi_status_guard(|| {
@@ -1206,11 +1267,26 @@ pub unsafe extern "C" fn hemo_snapshot_node_style(
         let Some(node) = node_by_idx(s, node_idx) else {
             return HemoStatus::InvalidArg as i32;
         };
+        let w = if vp_w.is_finite() && vp_w > 0.0 {
+            vp_w
+        } else {
+            crate::style::DEFAULT_VIEWPORT_W
+        };
+        let h = if vp_h.is_finite() && vp_h > 0.0 {
+            vp_h
+        } else {
+            crate::style::DEFAULT_VIEWPORT_H
+        };
         let tree = &s.frame.snapshot.tree;
         let info = match node.prop(tree, "style") {
-            Some(PropValue::Style(slots)) => {
-                resolve_style_info(slots, tree, &s.frame.themes, dark_mode != 0)
-            }
+            Some(PropValue::Style(slots)) => crate::style::resolve_style_info_for_viewport(
+                slots,
+                tree,
+                &s.frame.themes,
+                dark_mode != 0,
+                w,
+                h,
+            ),
             _ => HemoStyleInfo {
                 opacity: 1.0,
                 visible: 1,

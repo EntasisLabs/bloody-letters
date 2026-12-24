@@ -227,6 +227,34 @@ pub fn HemoNode.event_action(node: HemoNode, event_name: str) -> Option<str> {
     .None
 }
 
+@derive(Copy)
+pub struct HemoPalette {
+    pub has_bg: bool = false
+    pub bg_rgba: u32 = 0
+    pub has_surface: bool = false
+    pub surface_rgba: u32 = 0
+    pub has_ink: bool = false
+    pub ink_rgba: u32 = 0
+    pub has_muted: bool = false
+    pub muted_rgba: u32 = 0
+    pub has_border: bool = false
+    pub border_rgba: u32 = 0
+    pub has_accent: bool = false
+    pub accent_rgba: u32 = 0
+    pub has_hover: bool = false
+    pub hover_rgba: u32 = 0
+    pub has_code_bg: bool = false
+    pub code_bg_rgba: u32 = 0
+    pub has_code_header: bool = false
+    pub code_header_rgba: u32 = 0
+    pub has_code_border: bool = false
+    pub code_border_rgba: u32 = 0
+    pub has_code_ink: bool = false
+    pub code_ink_rgba: u32 = 0
+    pub has_code_meta: bool = false
+    pub code_meta_rgba: u32 = 0
+}
+
 pub struct HemoTree {
     pub revision: u64
     pub glyph: str
@@ -234,6 +262,7 @@ pub struct HemoTree {
     pub theme_name: str
     pub root_index: u32
     pub nodes: Vec<HemoNode>
+    pub palette: HemoPalette = HemoPalette {}
 }
 
 pub fn HemoTree.empty() -> HemoTree {
@@ -244,6 +273,7 @@ pub fn HemoTree.empty() -> HemoTree {
         theme_name: ""
         root_index: 0
         nodes: []
+        palette: HemoPalette {}
     }
 }
 
@@ -263,6 +293,7 @@ pub enum HemoMsg {
     Navigate { href: str }
     TextChange { action_id: str, value: str }
     TextSubmit { action_id: str, value: str }
+    Resize { w: f32, h: f32 }
     WorkerWake
     PollWatch
     ToggleTheme

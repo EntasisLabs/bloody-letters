@@ -206,7 +206,9 @@ pub extern service HemoSys {
 
     fn snapshot_node_event_name(snap: std.ffi.MutPtr<u8>, node_idx: u32, ev_pos: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_event_name"
     fn snapshot_node_event_action_id(snap: std.ffi.MutPtr<u8>, node_idx: u32, ev_pos: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_node_event_action_id"
+    fn snapshot_theme_color(snap: std.ffi.MutPtr<u8>, dark_mode: u32, token: [u8], mut out_rgba: u32) -> i32 = "hemo_snapshot_theme_color"
     fn snapshot_node_style(snap: std.ffi.MutPtr<u8>, node_idx: u32, dark_mode: u32, mut out_style: HemoStyleInfo) -> i32 = "hemo_snapshot_node_style"
+    fn snapshot_node_style_for_viewport(snap: std.ffi.MutPtr<u8>, node_idx: u32, dark_mode: u32, vp_w: f32, vp_h: f32, mut out_style: HemoStyleInfo) -> i32 = "hemo_snapshot_node_style_for_viewport"
 
     fn snapshot_action_id(snap: std.ffi.MutPtr<u8>, action_idx: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_action_id"
     fn snapshot_action_key(snap: std.ffi.MutPtr<u8>, action_idx: u32, mut out_buf: [u8], mut out_len: std.ffi.CSize) -> i32 = "hemo_snapshot_action_key"
