@@ -341,8 +341,8 @@ priv fn run_native_window(source: str, source_path: str, opts: CliOptions, dev_m
                 },
             )
             sh.on_close(.Quit)
-            sh.on_quit(.Quit)
             sh.on_change({ info => hemoglyph.HemoMsg.Resize { w: info.w, h: info.h } })
+            sh.on_quit(.Quit)
             if wake_fd >= 0 {
                 sh.fd(wake_fd, .WorkerWake)
             }
